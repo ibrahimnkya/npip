@@ -18,7 +18,6 @@ import {
     Banknote,
     Users,
     Key,
-    UserCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -137,45 +136,6 @@ export default function Hero() {
                                 Check any ticket issued by a registered transport vendor in real-time. Try{" "}
                                 <code className="text-[#007EA7] font-bold select-all">TIRA-1002003004</code> for a quick test.
                             </p>
-                        </div>
-
-                        {/* Demo Accounts Panel */}
-                        <div
-                            className={cn(
-                                "bg-slate-50 border border-[#003459]/10 p-5 rounded-2xl max-w-xl transition-all duration-1000 transform",
-                                isVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-8"
-                            )}
-                            style={{ transitionDelay: '550ms' }}
-                        >
-                            <h3 className="text-xs font-extrabold text-[#003459] uppercase tracking-widest mb-3 flex items-center gap-1.5">
-                                <UserCheck className="w-4 h-4" /> Demo Portal Credentials
-                            </h3>
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] font-sans">
-                                <Link
-                                    href="/login?role=admin"
-                                    className="flex flex-col p-2.5 bg-white border border-[#003459]/10 hover:border-[#007EA7] hover:bg-[#007EA7]/5 rounded-xl transition-all group"
-                                >
-                                    <span className="font-extrabold text-[#00171F] group-hover:text-[#007EA7]">Super Admin</span>
-                                    <span className="text-slate-500 text-[9px] truncate mt-0.5">admin@npip.co.tz</span>
-                                    <span className="text-slate-400 text-[8px] mt-0.5">Pass: Admin@2026</span>
-                                </Link>
-                                <Link
-                                    href="/login?role=insurer"
-                                    className="flex flex-col p-2.5 bg-white border border-[#003459]/10 hover:border-[#007EA7] hover:bg-[#007EA7]/5 rounded-xl transition-all group"
-                                >
-                                    <span className="font-extrabold text-[#00171F] group-hover:text-[#007EA7]">Insurer</span>
-                                    <span className="text-slate-500 text-[9px] truncate mt-0.5">insurer@npip.co.tz</span>
-                                    <span className="text-slate-400 text-[8px] mt-0.5">Pass: Insurer@2026</span>
-                                </Link>
-                                <Link
-                                    href="/login?role=vendor"
-                                    className="flex flex-col p-2.5 bg-white border border-[#003459]/10 hover:border-[#007EA7] hover:bg-[#007EA7]/5 rounded-xl transition-all group"
-                                >
-                                    <span className="font-extrabold text-[#00171F] group-hover:text-[#007EA7]">Vendor</span>
-                                    <span className="text-slate-500 text-[9px] truncate mt-0.5 font-mono">vendor@npip</span>
-                                    <span className="text-slate-400 text-[8px] mt-0.5">Pass: Vendor@2026</span>
-                                </Link>
-                            </div>
                         </div>
 
                         {/* Coverage stat strip */}
