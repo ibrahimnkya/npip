@@ -33,9 +33,16 @@ export const authOptions: NextAuthOptions = {
                             signal: AbortSignal.timeout(10_000),
                             cache: "no-store",
                         });
-                        if (!res.ok) return null;
-                        const json = await res.json();
-                        return json?.success && json.data?.token ? json.data : null;
+                        const json = await res.json().catch(() => null);
+                        if (!res.ok || !json?.success || !json.data?.token) {
+                            // Logs why production refused, never the password.
+                            console.warn(
+                                `Remote login ${path}: HTTP ${res.status}; ${json?.message ?? "no message"}` +
+                                    (res.ok ? `; data keys: ${Object.keys(json?.data ?? {}).join(",") || "none"}` : "")
+                            );
+                            return null;
+                        }
+                        return json.data;
                     } catch (error) {
                         console.error(`NextAuth remote login ${path} error:`, error);
                         return null;
