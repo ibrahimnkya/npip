@@ -43,3 +43,10 @@ yarn-error.log*
 next-env.d.ts
 
 /src/generated/prisma
+
+# Production secrets on the server
+deploy/prod.env
+
+# Runtime logs
+**/error_log.txt
+*.log

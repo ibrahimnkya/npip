@@ -1,224 +1,244 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import {
-    Shield,
-    CheckCircle2,
-    XCircle,
-    Clock,
-    Search,
-    MoreVertical,
-    Building2,
-    Mail,
-    Phone
-} from "lucide-react";
+import { useState } from "react";
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { Field, FormAlert, PasswordInput, TextArea, TextInput } from "@/components/auth/fields";
+import { InsurerIcon, SearchIcon } from "@/components/dashboard/icons";
+import { EmptyState, PageHeader, Panel, StatusBadge, button, input } from "@/components/dashboard/ui";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-interface Insurer {
-    id: string;
-    fullName: string;
+/*
+ * Insurers, using the two insurer endpoints the API offers:
+ *   GET  /insurer/lookup/{tin}  the company an operator added with a vehicle
+ *   POST /insurer/register      create the company's sign-in
+ * A full list with approval returns with features.insurerDirectory.
+ */
+
+type Company = {
+    tin: string;
+    name: string;
     email: string;
+    contactPerson: string;
     phone: string;
-    status: "PENDING" | "APPROVED" | "REJECTED";
-    logoUrl?: string;
-    createdAt: string;
-    brelaNumber?: string;
-    tinNumber?: string;
-}
+    registrationNumber: string;
+    address: string;
+    description: string;
+    registered: boolean;
+};
 
-export default function InsurersPage() {
-    const [insurers, setInsurers] = useState<Insurer[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [searchQuery, setSearchQuery] = useState("");
-    const [statusFilter, setStatusFilter] = useState<"ALL" | "PENDING" | "APPROVED" | "REJECTED">("ALL");
+const emptyForm = { contactPerson: "", email: "", phone: "", brelaNumber: "", physicalAddress: "", natureOfBusiness: "", password: "" };
 
-    const fetchInsurers = async () => {
+export default function AdminInsurersPage() {
+    const [tin, setTin] = useState("");
+    const [searching, setSearching] = useState(false);
+    const [company, setCompany] = useState<Company | null>(null);
+    const [lookupError, setLookupError] = useState<string | null>(null);
+
+    const [formOpen, setFormOpen] = useState(false);
+    const [form, setForm] = useState(emptyForm);
+    const [formError, setFormError] = useState<string | null>(null);
+    const [submitting, setSubmitting] = useState(false);
+
+    const lookup = async (e: React.FormEvent) => {
+        e.preventDefault();
+        const value = tin.trim();
+        if (!value) return;
+        setSearching(true);
+        setLookupError(null);
+        setCompany(null);
         try {
-            const res = await fetch("/api/insurers");
-            if (res.ok) {
-                const data = await res.json();
-                setInsurers(data);
-            } else {
-                toast.error("Failed to fetch insurers");
-            }
-        } catch (error) {
-            console.error("Error:", error);
-            toast.error("An error occurred");
+            const res = await fetch(`/api/insurer/lookup/${encodeURIComponent(value)}`);
+            const data = await res.json().catch(() => ({}));
+            if (res.ok) setCompany(data);
+            else setLookupError(data.error || "The lookup failed. Please try again.");
+        } catch {
+            setLookupError("The lookup failed. Check your connection and try again.");
         } finally {
-            setLoading(false);
+            setSearching(false);
         }
     };
 
-    useEffect(() => {
-        fetchInsurers();
-    }, []);
+    const openForm = () => {
+        if (!company) return;
+        setForm({
+            contactPerson: company.contactPerson,
+            email: company.email,
+            phone: company.phone,
+            brelaNumber: company.registrationNumber,
+            physicalAddress: company.address,
+            natureOfBusiness: company.description,
+            password: "",
+        });
+        setFormError(null);
+        setFormOpen(true);
+    };
 
-    const handleStatusUpdate = async (id: string, newStatus: "APPROVED" | "REJECTED") => {
+    const onFormChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
+
+    const register = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!company) return;
+        if (form.password.length < 8) {
+            setFormError("The temporary password must be at least 8 characters long.");
+            return;
+        }
+        setSubmitting(true);
+        setFormError(null);
         try {
-            const res = await fetch(`/api/insurers/${id}/status`, {
-                method: "PATCH",
+            const res = await fetch("/api/register", {
+                method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ status: newStatus }),
+                body: JSON.stringify({
+                    tinNumber: company.tin,
+                    companyName: company.name,
+                    fullName: form.contactPerson,
+                    email: form.email,
+                    phone: form.phone,
+                    brelaNumber: form.brelaNumber,
+                    physicalAddress: form.physicalAddress,
+                    natureOfBusiness: form.natureOfBusiness,
+                    password: form.password,
+                    confirmPassword: form.password,
+                }),
             });
-
-            if (res.ok) {
-                toast.success(`Insurer ${newStatus.toLowerCase()} successfully`);
-                fetchInsurers(); // Refresh list
-            } else {
-                toast.error("Failed to update status");
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                setFormError(data.error || "Registration failed.");
+                return;
             }
-        } catch (error) {
-            console.error("Error:", error);
-            toast.error("An error occurred");
+            toast.success(`${company.name} can now sign in`);
+            setCompany({ ...company, registered: true, email: form.email });
+            setFormOpen(false);
+        } catch {
+            setFormError("Registration failed. Check your connection and try again.");
+        } finally {
+            setSubmitting(false);
         }
     };
-
-    const filteredInsurers = insurers.filter(insurer => {
-        const matchesSearch =
-            insurer.fullName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            insurer.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            insurer.brelaNumber?.toLowerCase().includes(searchQuery.toLowerCase());
-
-        const matchesStatus = statusFilter === "ALL" || insurer.status === statusFilter;
-
-        return matchesSearch && matchesStatus;
-    });
 
     return (
-        <div className="p-8 space-y-8">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                    <h1 className="text-3xl font-black text-gray-900 tracking-tight flex items-center gap-3">
-                        <Shield className="w-8 h-8 text-brand-blue" />
-                        Insurers Management
-                    </h1>
-                    <p className="text-gray-500 mt-2">Manage insurance companies and approvals.</p>
-                </div>
+        <div className="space-y-6">
+            <PageHeader
+                title="Insurers"
+                description="Insurers are added to NPIP when an operator registers a vehicle with their TIN. Look one up to check it or set up its sign-in."
+            />
 
-                <div className="flex items-center gap-3 bg-white p-1 rounded-xl border border-gray-200 shadow-sm">
-                    <button
-                        onClick={() => setStatusFilter("ALL")}
-                        className={`px-4 py-2 text-sm font-bold rounded-lg transition-all ${statusFilter === "ALL" ? "bg-gray-100 text-gray-900" : "text-gray-500 hover:text-gray-900"}`}
-                    >
-                        All
+            <Panel title="Look up an insurer">
+                <form onSubmit={lookup} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                    <label className="block flex-1 sm:max-w-md">
+                        <span className="text-sm font-medium text-[#00171F]">Taxpayer identification number (TIN)</span>
+                        <span className="relative mt-1.5 block">
+                            <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                            <input value={tin} onChange={(e) => setTin(e.target.value)} placeholder="e.g. 100-200-300" className={`${input} pl-9`} />
+                        </span>
+                    </label>
+                    <button type="submit" disabled={searching || !tin.trim()} className={button.primary}>
+                        {searching && <Loader2 className="h-4 w-4 animate-spin" />}
+                        Look up
                     </button>
-                    <button
-                        onClick={() => setStatusFilter("PENDING")}
-                        className={`px-4 py-2 text-sm font-bold rounded-lg transition-all flex items-center gap-2 ${statusFilter === "PENDING" ? "bg-yellow-50 text-yellow-700" : "text-gray-500 hover:text-gray-900"}`}
-                    >
-                        <div className="w-2 h-2 rounded-full bg-yellow-500 animate-pulse" />
-                        Pending
-                    </button>
-                    <button
-                        onClick={() => setStatusFilter("APPROVED")}
-                        className={`px-4 py-2 text-sm font-bold rounded-lg transition-all ${statusFilter === "APPROVED" ? "bg-green-50 text-green-700" : "text-gray-500 hover:text-gray-900"}`}
-                    >
-                        Approved
-                    </button>
-                </div>
-            </div>
+                </form>
+            </Panel>
 
-            {/* Sub-header / Search */}
-            <div className="flex items-center gap-4 bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
-                <div className="relative flex-1 max-w-md">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                    <input
-                        type="text"
-                        placeholder="Search by name, email, or BRELA..."
-                        className="w-full pl-10 pr-4 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-blue/20 focus:border-brand-blue transition-all font-medium"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                    />
-                </div>
-            </div>
+            {lookupError && <FormAlert tone="error">{lookupError}</FormAlert>}
 
-            {/* List */}
-            <div className="grid gap-4">
-                {loading ? (
-                    <div className="text-center py-12 text-gray-400">Loading insurers...</div>
-                ) : filteredInsurers.length === 0 ? (
-                    <div className="text-center py-12 bg-gray-50 rounded-2xl border border-dashed border-gray-200">
-                        <Shield className="w-12 h-12 text-gray-300 mx-auto mb-3" />
-                        <h3 className="text-gray-900 font-bold">No insurers found</h3>
-                        <p className="text-gray-500 text-sm">Try adjusting your filters or search query.</p>
-                    </div>
-                ) : (
-                    filteredInsurers.map((insurer) => (
-                        <div key={insurer.id} className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition-all group">
-                            <div className="flex flex-col md:flex-row md:items-center gap-6">
-                                {/* Status Indicator */}
-                                <div className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 ${insurer.status === "APPROVED" ? "bg-green-100 text-green-600" :
-                                        insurer.status === "PENDING" ? "bg-yellow-100 text-yellow-600" :
-                                            "bg-red-100 text-red-600"
-                                    }`}>
-                                    <Building2 className="w-6 h-6" />
-                                </div>
-
-                                <div className="flex-1 min-w-0">
-                                    <div className="flex items-center gap-3 mb-1">
-                                        <h3 className="text-lg font-black text-gray-900 truncate">{insurer.fullName}</h3>
-                                        <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wide ${insurer.status === "APPROVED" ? "bg-green-100 text-green-700" :
-                                                insurer.status === "PENDING" ? "bg-yellow-100 text-yellow-700" :
-                                                    "bg-red-100 text-red-700"
-                                            }`}>
-                                            {insurer.status}
-                                        </span>
-                                    </div>
-                                    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-gray-500">
-                                        <div className="flex items-center gap-2">
-                                            <Mail className="w-4 h-4" />
-                                            {insurer.email}
-                                        </div>
-                                        {insurer.phone && (
-                                            <div className="flex items-center gap-2">
-                                                <Phone className="w-4 h-4" />
-                                                {insurer.phone}
-                                            </div>
-                                        )}
-                                        {insurer.brelaNumber && (
-                                            <div className="flex items-center gap-2">
-                                                <Shield className="w-4 h-4" />
-                                                BRELA: {insurer.brelaNumber}
-                                            </div>
-                                        )}
-                                        <div className="flex items-center gap-2">
-                                            <Clock className="w-4 h-4" />
-                                            Joined {new Date(insurer.createdAt).toLocaleDateString()}
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* Actions */}
-                                <div className="flex items-center gap-3 pt-4 md:pt-0 border-t md:border-t-0 md:border-l border-gray-100 md:pl-6">
-                                    {insurer.status === "PENDING" && (
-                                        <>
-                                            <button
-                                                onClick={() => handleStatusUpdate(insurer.id, "APPROVED")}
-                                                className="flex-1 md:flex-none px-4 py-2 bg-green-600 text-white text-sm font-bold rounded-lg shadow-lg shadow-green-200 hover:bg-green-700 transition-all flex items-center justify-center gap-2"
-                                            >
-                                                <CheckCircle2 className="w-4 h-4" />
-                                                Approve
-                                            </button>
-                                            <button
-                                                onClick={() => handleStatusUpdate(insurer.id, "REJECTED")}
-                                                className="flex-1 md:flex-none px-4 py-2 bg-white text-red-600 border border-gray-200 text-sm font-bold rounded-lg hover:bg-red-50 hover:border-red-200 transition-all flex items-center justify-center gap-2"
-                                            >
-                                                <XCircle className="w-4 h-4" />
-                                                Reject
-                                            </button>
-                                        </>
-                                    )}
-                                    {insurer.status !== "PENDING" && (
-                                        <div className="text-sm font-medium text-gray-400 italic px-4">
-                                            {insurer.status === "APPROVED" ? "Active Account" : "Access Denied"}
-                                        </div>
-                                    )}
-                                </div>
+            {company ? (
+                <Panel
+                    title={company.name || "Insurance company"}
+                    description={`TIN ${company.tin}`}
+                    actions={
+                        company.registered ? (
+                            <StatusBadge tone="success">Sign-in set up</StatusBadge>
+                        ) : (
+                            <>
+                                <StatusBadge tone="warning">Awaiting registration</StatusBadge>
+                                <button onClick={openForm} className={button.primary}>
+                                    Set up sign-in
+                                </button>
+                            </>
+                        )
+                    }
+                >
+                    <dl className="grid gap-x-8 gap-y-5 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                        {[
+                            ["Contact person", company.contactPerson],
+                            ["Email address", company.email],
+                            ["Phone number", company.phone],
+                            ["BRELA registration number", company.registrationNumber],
+                            ["Head office address", company.address],
+                            ["Description", company.description],
+                        ].map(([label, value]) => (
+                            <div key={label}>
+                                <dt className="text-slate-500">{label}</dt>
+                                <dd className="mt-1 text-[#00171F]">{value || "Not provided yet"}</dd>
                             </div>
+                        ))}
+                    </dl>
+                    {!company.registered && (
+                        <p className="mt-6 border-t border-slate-200 pt-4 text-sm text-slate-600">
+                            The insurer can also do this themselves from the public &ldquo;Register as an insurer&rdquo; page.
+                        </p>
+                    )}
+                </Panel>
+            ) : (
+                !lookupError && (
+                    <div className="rounded-lg border border-dashed border-slate-300 bg-white">
+                        <EmptyState
+                            icon={InsurerIcon}
+                            title="Enter a TIN to see the insurer"
+                            description="You'll see the company's details and whether its sign-in has been set up."
+                        />
+                    </div>
+                )
+            )}
+
+            <Dialog open={formOpen} onOpenChange={setFormOpen}>
+                <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto sm:rounded-lg">
+                    <DialogHeader className="text-left">
+                        <DialogTitle className="text-base font-semibold text-[#00171F]">Set up sign-in for {company?.name}</DialogTitle>
+                        <DialogDescription className="text-sm text-slate-500">
+                            Creates the insurer&apos;s account. Share the temporary password with them securely.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <form onSubmit={register} className="space-y-4">
+                        {formError && <FormAlert tone="error">{formError}</FormAlert>}
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <Field label="Contact person" htmlFor="contactPerson">
+                                <TextInput id="contactPerson" name="contactPerson" value={form.contactPerson} onChange={onFormChange} required />
+                            </Field>
+                            <Field label="Phone number" htmlFor="phone">
+                                <TextInput id="phone" name="phone" type="tel" placeholder="+255" value={form.phone} onChange={onFormChange} required />
+                            </Field>
                         </div>
-                    ))
-                )}
-            </div>
+                        <Field label="Sign-in email address" htmlFor="email">
+                            <TextInput id="email" name="email" type="email" value={form.email} onChange={onFormChange} required />
+                        </Field>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <Field label="BRELA registration number" htmlFor="brelaNumber">
+                                <TextInput id="brelaNumber" name="brelaNumber" value={form.brelaNumber} onChange={onFormChange} required />
+                            </Field>
+                            <Field label="Head office address" htmlFor="physicalAddress">
+                                <TextInput id="physicalAddress" name="physicalAddress" value={form.physicalAddress} onChange={onFormChange} required />
+                            </Field>
+                        </div>
+                        <Field label="Description" htmlFor="natureOfBusiness">
+                            <TextArea id="natureOfBusiness" name="natureOfBusiness" rows={2} value={form.natureOfBusiness} onChange={onFormChange} required />
+                        </Field>
+                        <Field label="Temporary password" htmlFor="password" hint="At least 8 characters.">
+                            <PasswordInput id="password" name="password" autoComplete="new-password" value={form.password} onChange={onFormChange} required />
+                        </Field>
+                        <div className="flex justify-end gap-2 pt-2">
+                            <button type="button" onClick={() => setFormOpen(false)} className={button.secondary}>
+                                Cancel
+                            </button>
+                            <button type="submit" disabled={submitting} className={button.primary}>
+                                {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+                                Create sign-in
+                            </button>
+                        </div>
+                    </form>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }

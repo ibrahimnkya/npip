@@ -2,74 +2,107 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
-import { Shield, ArrowRight, CheckCircle2, Building2, User, Mail, Smartphone, Globe, Eye, EyeOff, Lock, FileCheck, ChevronLeft } from "lucide-react";
-import { ImageUpload } from "@/components/ui/image-upload";
+import { ArrowLeft, ArrowRight, Loader2 } from "lucide-react";
+import Link from "@/components/landing/Link";
+import AuthShell from "@/components/auth/AuthShell";
+import { Field, FormAlert, PasswordInput, Stepper, TextArea, TextInput, primaryButton, secondaryButton } from "@/components/auth/fields";
+
+/*
+ * Insurer registration. Transport operators (vendors) are registered by an
+ * NPIP administrator and receive API credentials, so they do not sign up here.
+ */
+
+const steps = ["Find your company", "Company details", "Password"];
+
+const emptyForm = {
+    companyName: "",
+    fullName: "",
+    email: "",
+    phone: "",
+    tinNumber: "",
+    brelaNumber: "",
+    physicalAddress: "",
+    natureOfBusiness: "",
+    password: "",
+    confirmPassword: "",
+};
 
 export default function RegisterPage() {
     const router = useRouter();
+    const [currentStep, setCurrentStep] = useState(1);
+    const [form, setForm] = useState(emptyForm);
+    const [acceptedTerms, setAcceptedTerms] = useState(false);
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
-    const [accountType, setAccountType] = useState<"PERSONAL" | "COMPANY">("PERSONAL");
-    const [showPassword, setShowPassword] = useState(false);
-    const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+    const [checkingTin, setCheckingTin] = useState(false);
 
-    // Stepper State
-    const [currentStep, setCurrentStep] = useState(1);
-    const totalSteps = 3;
+    const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm({ ...form, [e.target.name]: e.target.value });
 
-    const [formData, setFormData] = useState({
-        email: "",
-        companyName: "",
-        logoUrl: "",
-        password: "",
-        confirmPassword: "",
-        fullName: "",
-        phone: "",
-        physicalAddress: "",
-        postalAddress: "",
-        brelaNumber: "",
-        tinNumber: "",
-        natureOfBusiness: "",
-    });
-
-    const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-        setFormData({ ...formData, [e.target.name]: e.target.value });
+    // Step 1: the company must already exist in NPIP. An operator adds it when
+    // registering a vehicle insured under this TIN (GET /insurer/lookup/{tin}).
+    const findCompany = async () => {
+        setError("");
+        const tin = form.tinNumber.trim();
+        if (!tin) {
+            setError("Enter your company's TIN.");
+            return;
+        }
+        setCheckingTin(true);
+        try {
+            const res = await fetch(`/api/insurer/lookup/${encodeURIComponent(tin)}`);
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                setError(data.error || "We couldn't check this TIN. Please try again.");
+                return;
+            }
+            if (data.registered) {
+                setError("This company already has an NPIP account. Sign in instead, or contact support if you've lost access.");
+                return;
+            }
+            setForm((f) => ({
+                ...f,
+                tinNumber: data.tin || tin,
+                companyName: data.name || f.companyName,
+                fullName: f.fullName || data.contactPerson || "",
+                email: f.email || data.email || "",
+                phone: f.phone || data.phone || "",
+                brelaNumber: f.brelaNumber || data.registrationNumber || "",
+                physicalAddress: f.physicalAddress || data.address || "",
+                natureOfBusiness: f.natureOfBusiness || data.description || "",
+            }));
+            setCurrentStep(2);
+        } catch {
+            setError("We couldn't check this TIN. Check your connection and try again.");
+        } finally {
+            setCheckingTin(false);
+        }
     };
 
     const validateStep = (step: number) => {
         setError("");
         switch (step) {
-            case 1: // Account Basics
-                if (!formData.fullName || !formData.email || !formData.phone) {
-                    setError("Please fill in all basic details.");
+            case 2:
+                if (!form.companyName || !form.fullName || !form.email || !form.phone || !form.brelaNumber || !form.physicalAddress || !form.natureOfBusiness) {
+                    setError("Fill in every field to continue.");
                     return false;
                 }
                 return true;
-            case 2: // Security
-                if (!formData.password || !formData.confirmPassword) {
-                    setError("Please enter a password.");
+            case 3:
+                if (!form.password || !form.confirmPassword) {
+                    setError("Enter and confirm a password.");
                     return false;
                 }
-                if (formData.password.length < 8) {
-                    setError("Password must be at least 8 characters long");
+                if (form.password.length < 8) {
+                    setError("The password must be at least 8 characters long.");
                     return false;
                 }
-                if (formData.password !== formData.confirmPassword) {
-                    setError("Passwords do not match");
+                if (form.password !== form.confirmPassword) {
+                    setError("The passwords do not match.");
                     return false;
                 }
-                return true;
-            case 3: // Compliance (Address, TIN, etc.)
-                if (!formData.tinNumber) {
-                    setError("TIN Number is required.");
+                if (!acceptedTerms) {
+                    setError("Accept the terms and conditions and privacy policy to submit your application.");
                     return false;
-                }
-                if (accountType === "COMPANY") {
-                    if (!formData.brelaNumber || !formData.physicalAddress || !formData.companyName) {
-                        setError("All company details (Name, BRELA, Address) are required.");
-                        return false;
-                    }
                 }
                 return true;
             default:
@@ -77,418 +110,170 @@ export default function RegisterPage() {
         }
     };
 
-    const handleNext = () => {
-        if (validateStep(currentStep)) {
-            setCurrentStep((prev) => Math.min(prev + 1, totalSteps));
-        }
-    };
-
     const handleBack = () => {
         setError("");
-        setCurrentStep((prev) => Math.max(prev - 1, 1));
+        setCurrentStep((s) => Math.max(s - 1, 1));
     };
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-
+        if (currentStep === 1) {
+            await findCompany();
+            return;
+        }
+        if (currentStep < steps.length) {
+            if (validateStep(currentStep)) setCurrentStep((s) => s + 1);
+            return;
+        }
         if (!validateStep(3)) return;
 
         setLoading(true);
         setError("");
-
         try {
             const res = await fetch("/api/register", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    ...formData,
-                    natureOfBusiness: accountType === "PERSONAL" ? null : formData.natureOfBusiness,
-                    brelaNumber: accountType === "PERSONAL" ? null : formData.brelaNumber,
-                    // tinNumber is required for all
-                }),
+                body: JSON.stringify({ ...form, role: "INSURER" }),
             });
-
             if (res.ok) {
-                router.push("/login?registered=true");
+                router.push("/login?registered=true&pending=true");
             } else {
-                const data = await res.json();
-                setError(data.message || data.error || "Something went wrong");
+                const data = await res.json().catch(() => ({}));
+                setError(data.error || "Registration failed. Please try again.");
             }
-        } catch (err) {
-            setError("An unexpected error occurred");
+        } catch {
+            setError("Something went wrong. Please try again.");
         } finally {
             setLoading(false);
         }
     };
 
-    const renderStepIndicator = () => (
-        <div className="flex items-center justify-between mb-8 relative px-4">
-            <div className="absolute left-6 right-6 top-1/2 h-0.5 bg-gray-200 -z-10" />
-
-            {[
-                { step: 1, label: "Basics", icon: User },
-                { step: 2, label: "Security", icon: Lock },
-                { step: 3, label: "Compliance", icon: FileCheck },
-            ].map((s) => {
-                const isActive = s.step === currentStep;
-                const isCompleted = s.step < currentStep;
-
-                return (
-                    <div key={s.step} className="flex flex-col items-center bg-[#F8FAFC] px-2">
-                        <div
-                            className={`w-10 h-10 rounded-full flex items-center justify-center border-2 transition-all duration-300 ${isActive
-                                ? "border-brand-green bg-brand-green text-white shadow-lg shadow-brand-green/30 scale-110"
-                                : isCompleted
-                                    ? "border-brand-green bg-brand-green text-white"
-                                    : "border-gray-300 bg-white text-gray-400"
-                                }`}
-                        >
-                            {isCompleted ? <CheckCircle2 className="w-5 h-5" /> : <s.icon className="w-4 h-4" />}
-                        </div>
-                        <span className={`text-xs font-bold mt-2 uppercase tracking-wider ${isActive ? "text-brand-green" : "text-gray-400"}`}>
-                            {s.label}
-                        </span>
-                    </div>
-                );
-            })}
-        </div>
-    );
-
     return (
-        <div className="min-h-screen flex bg-white font-sans">
-            {/* Left Side: Branding / Benefits */}
-            <div className="hidden xl:flex xl:w-[40%] bg-[#0F172A] relative overflow-hidden flex-col justify-between p-16 sticky top-0 h-screen">
-                <div className="absolute inset-0 bg-gradient-to-br from-brand-green/20 via-brand-blue/10 to-transparent opacity-50" />
+        <AuthShell
+            width="lg"
+            panelTitle="Underwrite passenger cover through NPIP."
+            panelPoints={[
+                "Receive policies issued under your underwriting as tickets are sold.",
+                "Track premiums by operator and route.",
+                "Every cover note is registered with TIRA.",
+            ]}
+        >
+            <h1 className="text-3xl font-bold tracking-tight">Register as an insurer</h1>
+            <p className="mt-2 text-slate-600">Applications are reviewed by NPIP before the account is activated.</p>
 
-                <div className="relative z-10">
-                    <Link href="/" className="flex items-center gap-3">
-                        <img src="/logo.svg" alt="NIIS-T Logo" className="w-12 h-12 brightness-200" />
-                        <span className="text-3xl font-black tracking-tighter text-white">NIIS-T</span>
-                    </Link>
-                </div>
-
-                <div className="relative z-10">
-                    <h1 className="text-5xl font-black text-white leading-tight mb-8">
-                        Join the Future of <br />
-                        <span className="text-brand-green">Import Assurance.</span>
-                    </h1>
-
-                    <div className="space-y-8">
-                        {[
-                            { title: "Simplified Onboarding", text: "Register your business in minutes and start insuring your cargo instantly." },
-                            { title: "Automated Compliance", text: "Our platform ensures every policy meets local TIRA regulations automatically." },
-                            { title: "Real-time Tracking", text: "Monitor your cover notes and payment history from a centralized dashboard." }
-                        ].map((item, i) => (
-                            <div key={i} className="flex gap-4">
-                                <CheckCircle2 className="w-6 h-6 text-brand-green shrink-0 mt-1" />
-                                <div className="space-y-1">
-                                    <h3 className="text-white font-bold text-lg">{item.title}</h3>
-                                    <p className="text-gray-400 text-sm leading-relaxed max-w-sm">{item.text}</p>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-
-                <div className="relative z-10 pt-8 border-t border-white/10 text-gray-500 text-sm font-medium">
-                    &copy; {new Date().getFullYear()} NIIS-T. All rights reserved.
-                </div>
+            <div className="mt-6">
+                <FormAlert tone="info">
+                    Transport operator? Operators are registered by NPIP and receive API credentials for their booking system.{" "}
+                    <Link href="/contact?topic=operator" prefetch={false} className="font-medium underline underline-offset-2">
+                        Send your details
+                    </Link>{" "}
+                    to register.
+                </FormAlert>
             </div>
 
-            {/* Right Side: Registration Form */}
-            <div className="w-full xl:w-[60%] flex flex-col bg-[#F8FAFC] py-12 px-6 sm:px-12 lg:px-20 overflow-y-auto">
-                <div className="w-full max-w-2xl mx-auto space-y-8">
-                    <div className="space-y-4">
-                        <div className="xl:hidden mb-8">
-                            <Link href="/" className="flex items-center gap-3">
-                                <img src="/logo.svg" alt="NIIS-T Logo" className="w-10 h-10" />
-                                <span className="text-2xl font-black tracking-tighter text-gray-900 leading-none">NIIS-T</span>
-                            </Link>
-                        </div>
-                        <h2 className="text-4xl font-black text-gray-900 tracking-tight">Create your NIIS-T account</h2>
-                        <p className="text-lg text-gray-500 font-medium leading-relaxed">
-                            Join thousands of importers securing their future today.
-                        </p>
-                    </div>
-
-                    {renderStepIndicator()}
-
-                    <form className="space-y-6" onSubmit={handleSubmit}>
-                        {error && (
-                            <div className="bg-red-50 text-red-600 p-4 rounded-[10px] text-sm font-bold border border-red-200 animate-in fade-in slide-in-from-top-2 flex items-center gap-3">
-                                <div className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
-                                {error}
-                            </div>
-                        )}
-
-                        <div className="bg-white p-6 sm:p-8 rounded-2xl shadow-sm border border-gray-100">
-
-                            {/* Step 1: Basics */}
-                            {currentStep === 1 && (
-                                <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
-                                    {/* Account Type Toggle */}
-                                    <div className="bg-gray-100 p-1.5 rounded-[10px] flex relative mb-6">
-                                        <button
-                                            type="button"
-                                            onClick={() => setAccountType("PERSONAL")}
-                                            className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-black transition-all duration-300 relative z-10 ${accountType === "PERSONAL"
-                                                ? "bg-white text-gray-900 shadow-sm"
-                                                : "text-gray-500 hover:text-gray-700"
-                                                }`}
-                                        >
-                                            <User className="w-4 h-4" />
-                                            PERSONAL
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setAccountType("COMPANY")}
-                                            className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-black transition-all duration-300 relative z-10 ${accountType === "COMPANY"
-                                                ? "bg-white text-gray-900 shadow-sm"
-                                                : "text-gray-500 hover:text-gray-700"
-                                                }`}
-                                        >
-                                            <Building2 className="w-4 h-4" />
-                                            COMPANY
-                                        </button>
-                                    </div>
-
-                                    <h3 className="text-sm font-black text-gray-900 uppercase tracking-widest flex items-center gap-2 mb-4">
-                                        <User className="w-4 h-4 text-brand-green" />
-                                        Account Details
-                                    </h3>
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                                        <div className="space-y-2">
-                                            <label className="text-xs font-bold text-gray-500 uppercase tracking-wider ml-1">Full Name</label>
-                                            <input
-                                                name="fullName"
-                                                required
-                                                className="w-full px-5 py-3.5 bg-gray-50 border border-gray-200 rounded-[10px] focus:ring-4 focus:ring-brand-green/10 focus:border-brand-green outline-none transition-all font-bold text-gray-900 placeholder:text-gray-300 focus:bg-white"
-                                                placeholder="John Doe"
-                                                value={formData.fullName}
-                                                onChange={handleChange}
-                                            />
-                                        </div>
-                                        <div className="space-y-2">
-                                            <label className="text-xs font-bold text-gray-500 uppercase tracking-wider ml-1">Email address</label>
-                                            <input
-                                                name="email"
-                                                type="email"
-                                                required
-                                                className="w-full px-5 py-3.5 bg-gray-50 border border-gray-200 rounded-[10px] focus:ring-4 focus:ring-brand-green/10 focus:border-brand-green outline-none transition-all font-bold text-gray-900 placeholder:text-gray-300 focus:bg-white"
-                                                placeholder="john@example.com"
-                                                value={formData.email}
-                                                onChange={handleChange}
-                                            />
-                                        </div>
-                                        <div className="space-y-2">
-                                            <label className="text-xs font-bold text-gray-500 uppercase tracking-wider ml-1">Phone Number</label>
-                                            <input
-                                                name="phone"
-                                                required
-                                                className="w-full px-5 py-3.5 bg-gray-50 border border-gray-200 rounded-[10px] focus:ring-4 focus:ring-brand-green/10 focus:border-brand-green outline-none transition-all font-bold text-gray-900 placeholder:text-gray-300 focus:bg-white"
-                                                placeholder="+255..."
-                                                value={formData.phone}
-                                                onChange={handleChange}
-                                            />
-                                        </div>
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* Step 2: Security */}
-                            {currentStep === 2 && (
-                                <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
-                                    <h3 className="text-sm font-black text-gray-900 uppercase tracking-widest flex items-center gap-2 mb-4">
-                                        <Lock className="w-4 h-4 text-brand-green" />
-                                        Secure your Account
-                                    </h3>
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                                        <div className="space-y-2">
-                                            <label className="text-xs font-bold text-gray-500 uppercase tracking-wider ml-1">Password</label>
-                                            <div className="relative">
-                                                <input
-                                                    name="password"
-                                                    type={showPassword ? "text" : "password"}
-                                                    required
-                                                    className="w-full px-6 py-4 pr-12 bg-gray-50 border border-gray-200 rounded-[10px] focus:ring-2 focus:ring-brand-green/20 focus:border-brand-green outline-none transition-all font-bold text-gray-900 placeholder:text-gray-300 focus:bg-white"
-                                                    placeholder="••••••••"
-                                                    value={formData.password}
-                                                    onChange={handleChange}
-                                                />
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setShowPassword(!showPassword)}
-                                                    className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors"
-                                                >
-                                                    {showPassword ? (
-                                                        <EyeOff className="w-5 h-5" />
-                                                    ) : (
-                                                        <Eye className="w-5 h-5" />
-                                                    )}
-                                                </button>
-                                            </div>
-                                            <p className="text-xs text-gray-400 font-medium ml-1">
-                                                Must be at least 8 characters
-                                            </p>
-                                        </div>
-                                        <div className="space-y-2">
-                                            <label className="text-xs font-bold text-gray-500 uppercase tracking-wider ml-1">Confirm Password</label>
-                                            <div className="relative">
-                                                <input
-                                                    name="confirmPassword"
-                                                    type={showConfirmPassword ? "text" : "password"}
-                                                    required
-                                                    className="w-full px-6 py-4 pr-12 bg-gray-50 border border-gray-200 rounded-[10px] focus:ring-2 focus:ring-brand-green/20 focus:border-brand-green outline-none transition-all font-bold text-gray-900 placeholder:text-gray-300 focus:bg-white"
-                                                    placeholder="••••••••"
-                                                    value={formData.confirmPassword}
-                                                    onChange={handleChange}
-                                                />
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                                                    className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors"
-                                                >
-                                                    {showConfirmPassword ? (
-                                                        <EyeOff className="w-5 h-5" />
-                                                    ) : (
-                                                        <Eye className="w-5 h-5" />
-                                                    )}
-                                                </button>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* Step 3: Compliance */}
-                            {currentStep === 3 && (
-                                <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
-                                    <h3 className="text-sm font-black text-gray-900 uppercase tracking-widest flex items-center gap-2 mb-4">
-                                        <FileCheck className="w-4 h-4 text-brand-green" />
-                                        Compliance & Address
-                                    </h3>
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                                        <div className="space-y-2 col-span-1 md:col-span-2">
-                                            <label className="text-xs font-bold text-gray-500 uppercase tracking-wider ml-1">TIN Number</label>
-                                            <input
-                                                name="tinNumber"
-                                                required
-                                                className="w-full px-5 py-3.5 bg-gray-50 border border-gray-200 rounded-[10px] focus:ring-4 focus:ring-brand-green/10 focus:border-brand-green outline-none transition-all font-bold text-gray-900 placeholder:text-gray-300 focus:bg-white"
-                                                value={formData.tinNumber}
-                                                onChange={handleChange}
-                                                placeholder="000-000-000"
-                                            />
-                                        </div>
-
-                                        {accountType === "COMPANY" && (
-                                            <>
-                                                <div className="space-y-2 col-span-1 md:col-span-2">
-                                                    <label className="text-xs font-bold text-gray-500 uppercase tracking-wider ml-1">Company Name</label>
-                                                    <input
-                                                        name="companyName"
-                                                        required
-                                                        className="w-full px-5 py-3.5 bg-gray-50 border border-gray-200 rounded-[10px] focus:ring-4 focus:ring-brand-green/10 focus:border-brand-green outline-none transition-all font-bold text-gray-900 placeholder:text-gray-300 focus:bg-white"
-                                                        value={formData.companyName}
-                                                        onChange={handleChange}
-                                                        placeholder="Company Name Ltd."
-                                                    />
-                                                </div>
-                                                <div className="space-y-2 col-span-1 md:col-span-2">
-                                                    <label className="text-xs font-bold text-gray-500 uppercase tracking-wider ml-1">Company Logo</label>
-                                                    <ImageUpload
-                                                        value={formData.logoUrl}
-                                                        onChange={(url) => setFormData({ ...formData, logoUrl: url })}
-                                                        label="Upload Company Logo"
-                                                    />
-                                                </div>
-                                            </>
-                                        )}
-
-                                        {accountType === "COMPANY" && (
-                                            <>
-                                                <div className="space-y-2 col-span-1 md:col-span-2">
-                                                    <label className="text-xs font-bold text-gray-500 uppercase tracking-wider ml-1">BRELA Number</label>
-                                                    <input
-                                                        name="brelaNumber"
-                                                        required
-                                                        className="w-full px-5 py-3.5 bg-gray-50 border border-gray-200 rounded-[10px] focus:ring-4 focus:ring-brand-green/10 focus:border-brand-green outline-none transition-all font-bold text-gray-900 placeholder:text-gray-300 focus:bg-white"
-                                                        value={formData.brelaNumber}
-                                                        onChange={handleChange}
-                                                        placeholder="BRELA-XXX"
-                                                    />
-                                                </div>
-                                                <div className="col-span-1 md:col-span-2 space-y-2">
-                                                    <label className="text-xs font-bold text-gray-500 uppercase tracking-wider ml-1">Physical Address</label>
-                                                    <input
-                                                        name="physicalAddress"
-                                                        required
-                                                        className="w-full px-5 py-3.5 bg-gray-50 border border-gray-200 rounded-[10px] focus:ring-4 focus:ring-brand-green/10 focus:border-brand-green outline-none transition-all font-bold text-gray-900 placeholder:text-gray-300 focus:bg-white"
-                                                        value={formData.physicalAddress}
-                                                        onChange={handleChange}
-                                                        placeholder="Street, City, Country"
-                                                    />
-                                                </div>
-                                                <div className="col-span-1 md:col-span-2 space-y-2">
-                                                    <label className="text-xs font-bold text-gray-500 uppercase tracking-wider ml-1">Nature of Business</label>
-                                                    <textarea
-                                                        name="natureOfBusiness"
-                                                        rows={2}
-                                                        className="w-full px-5 py-3.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-4 focus:ring-brand-green/10 focus:border-brand-green outline-none transition-all font-bold text-gray-900 placeholder:text-gray-300 resize-none focus:bg-white"
-                                                        value={formData.natureOfBusiness}
-                                                        onChange={handleChange}
-                                                        placeholder="Describe your business activities..."
-                                                    />
-                                                </div>
-                                            </>
-                                        )}
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* Buttons */}
-                            <div className="flex items-center gap-3 pt-6 mt-8 border-t border-gray-100">
-                                {currentStep > 1 && (
-                                    <button
-                                        type="button"
-                                        onClick={handleBack}
-                                        className="py-3.5 px-6 text-gray-600 font-bold bg-gray-100 hover:bg-gray-200 rounded-[10px] transition-all flex items-center gap-2"
-                                    >
-                                        <ChevronLeft className="w-4 h-4" />
-                                        Back
-                                    </button>
-                                )}
-
-                                {currentStep < totalSteps ? (
-                                    <button
-                                        type="button"
-                                        onClick={handleNext}
-                                        className="flex-1 py-3.5 bg-brand-blue text-white font-black rounded-[10px] shadow-lg shadow-brand-blue/20 hover:bg-blue-700 transition-all hover:scale-[1.01] active:scale-[0.99] flex items-center justify-center gap-2"
-                                    >
-                                        Next Step
-                                        <ArrowRight className="w-5 h-5" />
-                                    </button>
-                                ) : (
-                                    <button
-                                        type="submit"
-                                        disabled={loading}
-                                        className="flex-1 py-3.5 bg-brand-green text-white font-black rounded-[10px] shadow-lg shadow-brand-green/20 hover:bg-green-700 transition-all hover:scale-[1.01] active:scale-[0.99] disabled:opacity-50 disabled:hover:scale-100 flex items-center justify-center gap-2"
-                                    >
-                                        {loading ? "Creating account..." : "Complete Registration"}
-                                        {!loading && <CheckCircle2 className="w-5 h-5" />}
-                                    </button>
-                                )}
-                            </div>
-                        </div>
-
-                        <p className="mt-8 text-center text-gray-500 font-bold text-sm">
-                            Already have an account?{" "}
-                            <Link href="/login" className="text-brand-blue hover:text-blue-700 hover:underline transition-colors px-1">
-                                Log in
-                            </Link>
-                        </p>
-                    </form>
-                </div>
+            <div className="mt-8">
+                <Stepper steps={steps} current={currentStep} />
             </div>
-        </div>
+
+            <form onSubmit={handleSubmit} className="mt-8 space-y-5" noValidate>
+                {error && <FormAlert tone="error">{error}</FormAlert>}
+
+                {currentStep === 1 && (
+                    <>
+                        <Field
+                            label="Company TIN"
+                            htmlFor="tinNumber"
+                            hint="Your company is added to NPIP when a transport operator registers a vehicle you insure, using this TIN."
+                        >
+                            <TextInput id="tinNumber" name="tinNumber" autoFocus value={form.tinNumber} onChange={handleChange} placeholder="e.g. 100-200-300" />
+                        </Field>
+                    </>
+                )}
+
+                {currentStep === 2 && (
+                    <>
+                        <div className="rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-sm">
+                            <span className="text-slate-500">TIN</span> <span className="ml-1 font-medium text-[#00171F]">{form.tinNumber}</span>
+                        </div>
+                        <Field label="Company name" htmlFor="companyName">
+                            <TextInput id="companyName" name="companyName" autoComplete="organization" value={form.companyName} onChange={handleChange} />
+                        </Field>
+                        <div className="grid gap-5 sm:grid-cols-2">
+                            <Field label="Contact person" htmlFor="fullName">
+                                <TextInput id="fullName" name="fullName" autoComplete="name" value={form.fullName} onChange={handleChange} />
+                            </Field>
+                            <Field label="Phone number" htmlFor="phone">
+                                <TextInput id="phone" name="phone" type="tel" autoComplete="tel" placeholder="+255" value={form.phone} onChange={handleChange} />
+                            </Field>
+                        </div>
+                        <Field label="Official email address" htmlFor="email" hint="You will sign in with this address.">
+                            <TextInput id="email" name="email" type="email" autoComplete="email" value={form.email} onChange={handleChange} />
+                        </Field>
+                        <div className="grid gap-5 sm:grid-cols-2">
+                            <Field label="BRELA registration number" htmlFor="brelaNumber">
+                                <TextInput id="brelaNumber" name="brelaNumber" value={form.brelaNumber} onChange={handleChange} />
+                            </Field>
+                            <Field label="Head office address" htmlFor="physicalAddress">
+                                <TextInput id="physicalAddress" name="physicalAddress" autoComplete="street-address" placeholder="Street, city" value={form.physicalAddress} onChange={handleChange} />
+                            </Field>
+                        </div>
+                        <Field label="Company description" htmlFor="natureOfBusiness" hint="The cover you provide, in a sentence or two.">
+                            <TextArea id="natureOfBusiness" name="natureOfBusiness" rows={3} value={form.natureOfBusiness} onChange={handleChange} />
+                        </Field>
+                    </>
+                )}
+
+                {currentStep === 3 && (
+                    <>
+                        <Field label="Password" htmlFor="password" hint="At least 8 characters.">
+                            <PasswordInput id="password" name="password" autoComplete="new-password" value={form.password} onChange={handleChange} />
+                        </Field>
+                        <Field label="Confirm password" htmlFor="confirmPassword">
+                            <PasswordInput id="confirmPassword" name="confirmPassword" autoComplete="new-password" value={form.confirmPassword} onChange={handleChange} />
+                        </Field>
+                        <label className="flex items-start gap-3 rounded-md border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+                            <input
+                                type="checkbox"
+                                checked={acceptedTerms}
+                                onChange={(e) => setAcceptedTerms(e.target.checked)}
+                                className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 accent-[#003459]"
+                            />
+                            <span>
+                                I agree to the{" "}
+                                <Link href="/terms" target="_blank" prefetch={false} className="font-medium text-[#007EA7] hover:text-[#003459]">
+                                    terms and conditions
+                                </Link>{" "}
+                                and{" "}
+                                <Link href="/privacy" target="_blank" prefetch={false} className="font-medium text-[#007EA7] hover:text-[#003459]">
+                                    privacy policy
+                                </Link>
+                                , and confirm the details I have given are correct.
+                            </span>
+                        </label>
+                    </>
+                )}
+
+                <div className="flex gap-3 border-t border-slate-200 pt-6">
+                    {currentStep > 1 && (
+                        <button type="button" onClick={handleBack} className={secondaryButton}>
+                            <ArrowLeft className="h-4 w-4" />
+                            Back
+                        </button>
+                    )}
+                    <button type="submit" disabled={loading || checkingTin} className={`${primaryButton} flex-1`}>
+                        {(loading || checkingTin) && <Loader2 className="h-4 w-4 animate-spin" />}
+                        {currentStep === 1 ? (checkingTin ? "Checking TIN" : "Find my company") : currentStep < steps.length ? "Continue" : loading ? "Submitting" : "Submit application"}
+                        {currentStep < steps.length && <ArrowRight className="h-4 w-4" />}
+                    </button>
+                </div>
+            </form>
+
+            <p className="mt-8 text-sm text-slate-600">
+                Already have an account?{" "}
+                <Link href="/login" prefetch={false} className="font-medium text-[#007EA7] hover:text-[#003459]">
+                    Sign in
+                </Link>
+            </p>
+        </AuthShell>
     );
 }

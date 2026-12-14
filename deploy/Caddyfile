@@ -1,0 +1,6 @@
+# Caddy gets and renews the HTTPS certificate for DOMAIN automatically.
+# The domain's DNS A record must point at this server first.
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy web:3000
+}

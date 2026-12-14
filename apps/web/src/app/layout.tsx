@@ -14,14 +14,17 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "National Passenger Insurance Portal (NPIP)",
-  description: "NPIP is the National Passenger Insurance Portal where transport operators can easily secure passenger travel cover notes and manage compliant travel ticket policies online.",
+  title: {
+    default: "NPIP | National Passenger Insurance Portal",
+    template: "%s | NPIP",
+  },
+  description: "The National Passenger Insurance Portal issues a TIRA cover note with every passenger ticket sold by registered transport operators in Tanzania. Verify your ticket's cover online.",
+  applicationName: "NPIP",
   keywords: "NPIP, National Passenger Insurance Portal, Tanzania Passenger Insurance, Passenger Travel Cover, Fleet Insurance, Ticket Insurance, Tanzania transport, TIRA passenger cover note",
 };
 
 import { AuthProvider } from "@/components/AuthProvider";
 import { ThemeProvider } from "@/components/ThemeProvider";
-import { AutoLogout } from "@/components/auth/auto-logout";
 
 export default function RootLayout({
   children,
@@ -36,7 +39,6 @@ export default function RootLayout({
       >
         <ThemeProvider attribute="class" defaultTheme="light" forcedTheme="light" disableTransitionOnChange>
           <AuthProvider>
-            <AutoLogout />
             {children}
           </AuthProvider>
         </ThemeProvider>

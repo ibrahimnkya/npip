@@ -1,106 +1,55 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { prisma } from "@tiips/db";
-import bcrypt from "bcryptjs";
+import { authOptions } from "@/lib/auth";
+import { callApi, callLocalApi } from "@/lib/api";
 
+/*
+ * Operator vehicles.
+ *   GET  lists them from the local portal API (production cannot list vehicles yet).
+ *   POST registers the vehicle on production with the operator's credentials,
+ *        then records it locally so it appears in the list.
+ */
 export async function GET() {
-    try {
-        const session = await getServerSession(authOptions);
-        if (!session || !session.user.email || session.user.role !== "VENDOR") {
-            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-        }
+    const session = await getServerSession(authOptions);
+    if (!session || session.user.role !== "VENDOR") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-        const vendor = await prisma.vendor.findUnique({
-            where: { email: session.user.email }
-        });
-
-        if (!vendor) {
-            return NextResponse.json({ error: "Vendor profile not found" }, { status: 404 });
-        }
-
-        const vehicles = await prisma.vehicle.findMany({
-            where: { vendorId: vendor.id },
-            include: {
-                insurer: {
-                    select: { companyName: true, fullName: true, tinNumber: true }
-                }
-            },
-            orderBy: { createdAt: "desc" }
-        });
-
-        return NextResponse.json(vehicles);
-    } catch (error: any) {
-        console.error("GET vendor/vehicles error:", error);
-        return NextResponse.json({ error: error.message || "Internal server error" }, { status: 500 });
-    }
+    const res = await callLocalApi("/vehicles", session.user);
+    if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status === 404 ? 502 : res.status });
+    return NextResponse.json(res.data);
 }
 
 export async function POST(req: Request) {
-    try {
-        const session = await getServerSession(authOptions);
-        if (!session || !session.user.email || session.user.role !== "VENDOR") {
-            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-        }
+    const session = await getServerSession(authOptions);
+    if (!session || session.user.role !== "VENDOR" || !session.user.email) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-        const vendor = await prisma.vendor.findUnique({
-            where: { email: session.user.email }
-        });
+    const b = await req.json().catch(() => ({}));
+    const required = [b.vehicleRegistrationNumber, b.vehicleRegistrationDate, b.vehicleMake, b.vehicleModel, b.insurerName, b.insurerTin, b.clientSecret];
+    if (required.some((v) => !String(v ?? "").trim())) return NextResponse.json({ error: "Fill in every field." }, { status: 400 });
 
-        if (!vendor) {
-            return NextResponse.json({ error: "Vendor profile not found" }, { status: 404 });
-        }
+    const vendor = await prisma.vendor.findUnique({ where: { email: session.user.email } });
+    if (!vendor?.clientId) return NextResponse.json({ error: "Your API client ID is not set up yet. Contact NPIP support." }, { status: 400 });
 
-        const body = await req.json();
-        const { vehicleRegistrationNumber, vehicleRegistrationDate, vehicleMake, vehicleModel, insurerTin, insurerName } = body;
+    const token = await callApi<any>("/auth/token", {
+        method: "POST",
+        body: { grant_type: "client_credentials", client_id: vendor.clientId, client_secret: String(b.clientSecret).trim() },
+    });
+    if (!token.ok || !token.data?.access_token) return NextResponse.json({ error: "The client secret is not valid." }, { status: 401 });
 
-        if (!vehicleRegistrationNumber || !vehicleRegistrationDate || !insurerTin) {
-            return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
-        }
+    const vehicle = {
+        vehicleRegistrationNumber: String(b.vehicleRegistrationNumber).replace(/\s+/g, "").toUpperCase(),
+        vehicleRegistrationDate: `${b.vehicleRegistrationDate} 00:00:00`,
+        vehicleMake: String(b.vehicleMake).trim(),
+        vehicleModel: String(b.vehicleModel).trim(),
+        insurance_company: { name: String(b.insurerName).trim(), tin: String(b.insurerTin).trim() },
+    };
 
-        // Find or create insurer stub
-        let insurer = await prisma.user.findFirst({
-            where: { tinNumber: insurerTin, role: "INSURER" }
-        });
+    const production = await callApi<any>("/vehicles", { method: "POST", token: token.data.access_token, body: vehicle });
+    if (!production.ok) return NextResponse.json({ error: production.error }, { status: production.status });
 
-        if (!insurer) {
-            insurer = await prisma.user.create({
-                data: {
-                    fullName: insurerName || "Insurer Stub",
-                    companyName: insurerName || "Insurer Stub",
-                    email: `stub-${insurerTin}-${Math.random().toString(36).substring(2, 6)}@example.com`,
-                    password: bcrypt.hashSync("password", 10),
-                    phone: "+255000000000",
-                    role: "INSURER",
-                    tinNumber: insurerTin,
-                    status: "PENDING"
-                }
-            });
-        }
+    // Keep the portal's list in step; production already holds the vehicle.
+    const local = await callLocalApi("/vehicles", session.user, { method: "POST", body: vehicle });
+    if (!local.ok) console.error("Vehicle saved on production but not in the portal list:", local.error);
 
-        // Create vehicle
-        const vehicle = await prisma.vehicle.upsert({
-            where: { vehicleRegistrationNumber },
-            update: {
-                vehicleRegistrationDate: new Date(vehicleRegistrationDate),
-                vehicleMake,
-                vehicleModel,
-                insurerId: insurer.id,
-                vendorId: vendor.id
-            },
-            create: {
-                vehicleRegistrationNumber,
-                vehicleRegistrationDate: new Date(vehicleRegistrationDate),
-                vehicleMake,
-                vehicleModel,
-                insurerId: insurer.id,
-                vendorId: vendor.id
-            }
-        });
-
-        return NextResponse.json(vehicle, { status: 201 });
-    } catch (error: any) {
-        console.error("POST vendor/vehicles error:", error);
-        return NextResponse.json({ error: error.message || "Internal server error" }, { status: 500 });
-    }
+    return NextResponse.json({ vehicle: production.data, listed: local.ok }, { status: 201 });
 }

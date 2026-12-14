@@ -112,7 +112,7 @@ async function main() {
         create: {
             email: vendorEmail,
             password: hashedVendorPassword,
-            fullName: "Hashtech Express Operator",
+            fullName: "Olympus Operator",
             role: "VENDOR",
             phone: "+255712345678",
             status: "APPROVED",
@@ -125,7 +125,7 @@ async function main() {
         update: {},
         create: {
             email: vendorEmail,
-            name: "Hashtech Express",
+            name: "Olympus",
             contactPhone: "+255712345678",
             applicationName: "NPIP Ticket Portal",
             domain: "npip.co.tz",
@@ -153,8 +153,8 @@ async function main() {
     console.log("✅ Mock Vehicle created:", vehicleReg);
 
     // Create a mock Ticket with passenger & journey
-    const ticketTiraNum = "TIRA-1002003004";
-    const ticketBookingRef = "HT-2026-MOCK";
+    const ticketTiraNum = "10426-21520-08112";
+    const ticketBookingRef = "901482163570";
     await prisma.ticket.upsert({
         where: { tiraNumber: ticketTiraNum },
         update: {},
@@ -165,7 +165,7 @@ async function main() {
             bookingModifiedAt: new Date(),
             ticketIssuedAt: new Date(),
             ticketType: "VIP",
-            companyName: "Hashtech Express",
+            companyName: "Olympus",
             ticketPrice: 45000,
             insuranceAmount: 1500,
             paymentStatus: "PAID",

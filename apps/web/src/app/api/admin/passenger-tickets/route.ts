@@ -1,32 +1,14 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { prisma } from "@tiips/db";
+import { callLocalApi } from "@/lib/api";
 
+// All insured tickets. Served by the local portal API: production has no endpoint for it yet.
 export async function GET() {
-    try {
-        const session = await getServerSession(authOptions);
-        if (!session || session.user.role !== "ADMIN") {
-            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-        }
+    const session = await getServerSession(authOptions);
+    if (!session || session.user.role !== "ADMIN") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-        const tickets = await prisma.ticket.findMany({
-            include: {
-                passengers: true,
-                journeys: true,
-                vendor: {
-                    select: { name: true }
-                },
-                insurer: {
-                    select: { companyName: true, fullName: true }
-                }
-            },
-            orderBy: { createdAt: "desc" }
-        });
-
-        return NextResponse.json(tickets);
-    } catch (error: any) {
-        console.error("GET admin/passenger-tickets error:", error);
-        return NextResponse.json({ error: error.message || "Internal server error" }, { status: 500 });
-    }
+    const res = await callLocalApi("/admin/passenger-tickets", session.user);
+    if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status === 404 ? 502 : res.status });
+    return NextResponse.json(res.data);
 }

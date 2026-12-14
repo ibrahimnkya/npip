@@ -1,220 +1,141 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { features } from "@/lib/site";
 import Link from "./Link";
 import { usePathname } from "next/navigation";
-import { Menu, X, ArrowRight } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+const navItems = [
+    { href: "/about", label: "About" },
+    { href: "/#how-it-works", label: "How it works" },
+    { href: "/#faq", label: "FAQ" },
+    { href: "/contact", label: "Contact" },
+];
+
 export default function Navbar() {
-    const [scrolled, setScrolled] = useState(false);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+    const [scrolled, setScrolled] = useState(false);
     const pathname = usePathname();
-    const [activeHash, setActiveHash] = useState("");
 
     useEffect(() => {
-        const handleScroll = () => {
-            if (window.scrollY > 20) {
-                setScrolled(true);
-            } else {
-                setScrolled(false);
-            }
-
-            if (pathname === "/" && window.scrollY < 300) {
-                setActiveHash("");
-            }
-        };
-
-        const observerOptions = {
-            root: null,
-            rootMargin: "-20% 0px -60% 0px",
-            threshold: 0
-        };
-
-        const observerCallback = (entries: IntersectionObserverEntry[]) => {
-            entries.forEach((entry) => {
-                if (entry.isIntersecting) {
-                    const id = entry.target.getAttribute("id");
-                    if (id) {
-                        setActiveHash(`#${id}`);
-                    }
-                }
-            });
-        };
-
-        const observer = new IntersectionObserver(observerCallback, observerOptions);
-
-        if (pathname === "/") {
-            const sections = ["steps", "faq"];
-            sections.forEach((id) => {
-                const el = document.getElementById(id);
-                if (el) observer.observe(el);
-            });
-        }
-
-        const handleHashChange = () => {
-            setActiveHash(window.location.hash || "");
-        };
-
-        window.addEventListener("scroll", handleScroll);
-        window.addEventListener("hashchange", handleHashChange);
-        
-        handleHashChange();
-        
-        return () => {
-            window.removeEventListener("scroll", handleScroll);
-            window.removeEventListener("hashchange", handleHashChange);
-            observer.disconnect();
-        };
-    }, [pathname]);
-
-    const isLinkActive = (href: string) => {
-        if (href.startsWith("/#")) {
-            const hash = href.split("#")[1];
-            const active = activeHash.startsWith("#") ? activeHash.slice(1) : activeHash;
-            return active === hash;
-        }
-        return pathname === href;
-    };
+        const onScroll = () => setScrolled(window.scrollY > 16);
+        onScroll();
+        window.addEventListener("scroll", onScroll, { passive: true });
+        return () => window.removeEventListener("scroll", onScroll);
+    }, []);
 
     return (
-        <header
-            className={cn(
-                "fixed left-1/2 -translate-x-1/2 z-50 transition-all duration-300 font-sans w-full max-w-7xl px-4 sm:px-6 lg:px-8",
-                scrolled ? "top-3" : "top-5"
-            )}
-        >
+        // The header keeps a fixed 64px slot in the layout; only the inner bar moves,
+        // so switching to the floating style never shifts the page content.
+        <header className="sticky top-0 z-50 h-16 w-full">
             <div
                 className={cn(
-                    "w-full mx-auto px-6 py-3 flex items-center justify-between transition-all duration-300 rounded-2xl border",
+                    "mx-auto transition-[max-width,transform,border-radius,box-shadow,background-color] duration-300 ease-out",
                     scrolled
-                        ? "bg-white/90 backdrop-blur-xl border-[#003459]/15 shadow-[0_10px_30px_rgba(0,23,31,0.05),inset_0_1px_1px_rgba(255,255,255,0.8)]"
-                        : "bg-white/40 backdrop-blur-md border-[#003459]/10 shadow-sm"
+                        ? "max-w-[calc(72rem+2rem)] translate-y-3 px-4"
+                        : "max-w-[100vw] translate-y-0 px-0"
                 )}
             >
-                {/* Logo & Brand name */}
-                <Link href="/" className="flex items-center gap-3 group" prefetch={false}>
-                    <img src="/logo.svg" alt="NPIP Logo" className="w-10 h-10 object-contain transition-transform group-hover:scale-105" />
-                    <div className="flex flex-col">
-                        <span className="text-xl font-black tracking-tight text-[#00171F] leading-none">
-                            NPIP
-                        </span>
-                        <span className="text-[8px] font-bold text-[#007EA7] tracking-wider uppercase leading-none mt-1">
+            <div
+                className={cn(
+                    "border backdrop-blur transition-[border-radius,box-shadow,background-color,border-color] duration-300 ease-out",
+                    scrolled
+                        ? "rounded-2xl border-slate-200 bg-white/90 shadow-lg shadow-slate-900/5"
+                        : "rounded-none border-x-transparent border-t-transparent border-b-slate-200 bg-white"
+                )}
+            >
+            <div className={cn("mx-auto flex h-16 max-w-6xl items-center justify-between", scrolled ? "px-4 sm:px-5" : "px-6")}>
+                <Link href="/" className="flex items-center gap-3" prefetch={false}>
+                    <img src="/logo.svg" alt="" className="h-8 w-8 object-contain" />
+                    <span className="flex flex-col leading-tight">
+                        <span className="text-base font-bold text-[#00171F]">NPIP</span>
+                        <span className="hidden text-xs text-slate-500 sm:block">
                             National Passenger Insurance Portal
                         </span>
-                    </div>
+                    </span>
                 </Link>
 
-                {/* Simplified & Spaced Out Navigation Links */}
-                <nav className="hidden md:flex items-center gap-6">
-                    {[
-                        { href: "/about", label: "About" },
-                        { href: "/#steps", label: "How It Works" },
-                        { href: "/#faq", label: "FAQ" },
-                        { href: "/contact", label: "Contact" }
-                    ].map((item) => {
-                        const isActive = isLinkActive(item.href);
-                        return (
-                            <Link
-                                key={item.label}
-                                href={item.href}
-                                className={cn(
-                                    "relative text-xs font-bold transition-colors py-1 uppercase tracking-wider",
-                                    isActive ? "text-[#007EA7]" : "text-[#003459] hover:text-[#007EA7]"
-                                )}
-                                prefetch={false}
-                            >
-                                {item.label}
-                                <span className={cn(
-                                    "absolute bottom-0 left-0 h-0.5 bg-[#007EA7] transition-all duration-300",
-                                    isActive ? "w-full" : "w-0 group-hover:w-full"
-                                )} />
-                            </Link>
-                        );
-                    })}
+                <nav className="hidden items-center gap-8 md:flex" aria-label="Main">
+                    {navItems.map((item) => (
+                        <Link
+                            key={item.label}
+                            href={item.href}
+                            prefetch={false}
+                            className={cn(
+                                "text-sm font-medium transition-colors hover:text-[#007EA7]",
+                                pathname === item.href ? "text-[#007EA7]" : "text-slate-600"
+                            )}
+                        >
+                            {item.label}
+                        </Link>
+                    ))}
                 </nav>
 
-                {/* Simplified Action Buttons */}
-                <div className="hidden md:flex items-center gap-3">
+                <div className="hidden items-center gap-2 md:flex">
                     <Link
-                        href="/check-ticket"
-                        className="px-4 py-2 text-xs font-bold text-[#007EA7] border border-[#007EA7]/40 hover:border-[#007EA7] hover:bg-[#007EA7]/5 rounded-xl transition-all uppercase tracking-wider"
+                        href={features.ticketVerification ? "/check-ticket" : "/register"}
                         prefetch={false}
+                        className="rounded-md px-4 py-2 text-sm font-medium text-[#003459] transition-colors hover:bg-slate-100"
                     >
-                        Verify Ticket
+                        {features.ticketVerification ? "Verify a ticket" : "Register as an insurer"}
                     </Link>
                     <Link
                         href="/login"
-                        className="inline-flex items-center gap-1.5 px-5 py-2 text-xs font-black text-white bg-[#007EA7] hover:bg-[#007EA7]/90 rounded-xl shadow-md shadow-[#007EA7]/15 hover:shadow-lg transition-all hover:-translate-y-0.5 active:translate-y-0 active:scale-95 group uppercase tracking-wider"
                         prefetch={false}
+                        className="rounded-md bg-[#003459] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#00284a]"
                     >
-                        Portal Login
-                        <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                        Sign in
                     </Link>
                 </div>
 
-                {/* Mobile Menu trigger */}
                 <button
-                    onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                    className="md:hidden p-2 text-[#003459] hover:text-[#007EA7] hover:bg-slate-100 rounded-xl transition-colors"
-                    aria-label="Toggle menu"
+                    onClick={() => setMobileMenuOpen((open) => !open)}
+                    className="rounded-md p-2 text-slate-700 hover:bg-slate-100 md:hidden"
+                    aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+                    aria-expanded={mobileMenuOpen}
                 >
-                    {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+                    {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
                 </button>
             </div>
 
-            {/* Mobile Navigation Drawer */}
-            <div
-                className={cn(
-                    "absolute left-4 right-4 mt-3 md:hidden bg-white/95 backdrop-blur-xl border border-[#003459]/15 rounded-2xl transition-all duration-300 overflow-hidden shadow-lg",
-                    mobileMenuOpen ? "max-h-[300px] opacity-100 py-6 px-6" : "max-h-0 opacity-0 py-0 px-6 pointer-events-none"
-                )}
-            >
-                <div className="flex flex-col gap-3">
-                    {[
-                        { href: "/about", label: "About" },
-                        { href: "/#steps", label: "How It Works" },
-                        { href: "/#faq", label: "FAQ" },
-                        { href: "/contact", label: "Contact" }
-                    ].map((item) => {
-                        const isActive = isLinkActive(item.href);
-                        return (
+            {mobileMenuOpen && (
+                <div className="border-t border-slate-200 md:hidden">
+                    <nav className="mx-auto flex max-w-6xl flex-col px-6 py-4" aria-label="Mobile">
+                        {navItems.map((item) => (
                             <Link
                                 key={item.label}
                                 href={item.href}
-                                onClick={() => setMobileMenuOpen(false)}
-                                className={cn(
-                                    "text-sm font-semibold px-4 py-2 rounded-xl transition-all border border-transparent",
-                                    isActive 
-                                        ? "bg-[#003459]/10 text-[#007EA7] font-bold border-l-4 border-l-[#007EA7]" 
-                                        : "text-[#003459] hover:text-[#007EA7] hover:bg-slate-50"
-                                )}
                                 prefetch={false}
+                                onClick={() => setMobileMenuOpen(false)}
+                                className="py-2.5 text-sm font-medium text-slate-700 hover:text-[#007EA7]"
                             >
                                 {item.label}
                             </Link>
-                        );
-                    })}
-                    <div className="h-px bg-[#003459]/10 my-2" />
-                    <div className="flex items-center gap-3">
-                        <Link
-                            href="/check-ticket"
-                            onClick={() => setMobileMenuOpen(false)}
-                            className="flex-1 text-center py-2 text-xs font-bold text-[#007EA7] hover:bg-[#007EA7]/5 rounded-xl transition-all border border-[#007EA7]/40"
-                            prefetch={false}
-                        >
-                            Verify Ticket
-                        </Link>
-                        <Link
-                            href="/login"
-                            onClick={() => setMobileMenuOpen(false)}
-                            className="flex-1 text-center py-2 text-xs font-extrabold text-white bg-[#007EA7] hover:bg-[#007EA7]/90 rounded-xl shadow-md transition-all"
-                            prefetch={false}
-                        >
-                            Portal Login
-                        </Link>
-                    </div>
+                        ))}
+                        <div className="mt-3 flex gap-3 border-t border-slate-200 pt-4">
+                            <Link
+                                href={features.ticketVerification ? "/check-ticket" : "/register"}
+                                prefetch={false}
+                                onClick={() => setMobileMenuOpen(false)}
+                                className="flex-1 rounded-md border border-slate-300 py-2 text-center text-sm font-medium text-[#003459]"
+                            >
+                                {features.ticketVerification ? "Verify a ticket" : "Register as an insurer"}
+                            </Link>
+                            <Link
+                                href="/login"
+                                prefetch={false}
+                                onClick={() => setMobileMenuOpen(false)}
+                                className="flex-1 rounded-md bg-[#003459] py-2 text-center text-sm font-medium text-white"
+                            >
+                                Sign in
+                            </Link>
+                        </div>
+                    </nav>
                 </div>
+            )}
+            </div>
             </div>
         </header>
     );

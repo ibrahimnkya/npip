@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
+import { API_URL } from "@/lib/api";
 
 export async function GET() {
     try {
-        const remoteUrl = "https://marineinsuranceapi.akiliapp.co.tz/api/v1/countries";
-        const res = await fetch(remoteUrl, {
+        const apiUrl = API_URL;
+        const res = await fetch(`${apiUrl}/countries`, {
             headers: {
                 "Accept": "application/json"
             }

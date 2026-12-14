@@ -59,12 +59,12 @@ interface Payment {
 
 export class PdfGenerator {
     private static COMPANY_INFO = {
-        name: "NIIS-T - National Import Insurance System – Tanzania",
-        orginalName: "FrontLenders",
+        name: "NPIP - National Passenger Insurance Portal",
+        orginalName: "NPIP",
         address: "Dar es Salaam, Tanzania",
         phone: "+255 772 193 600",
-        email: "support@niip.co.tz",
-        website: "https://niip.co.tz"
+        email: "support@npip.co.tz",
+        website: "https://npip.co.tz"
     };
 
     private static formatDate(date: string | Date): string {
@@ -138,8 +138,8 @@ export class PdfGenerator {
             doc.setFontSize(8);
             doc.setTextColor(150);
 
-            // Powered by NIIS-T
-            doc.text("Powered by NIIS-T", 14, pageHeight - 10);
+            // Powered by NPIP
+            doc.text("Powered by NPIP", 14, pageHeight - 10);
 
             doc.text(
                 `Generated on ${new Date().toLocaleString()}`,
@@ -286,7 +286,7 @@ export class PdfGenerator {
             head: [['Description', 'Reference', 'Amount']],
             body: [
                 [
-                    `Marine Cargo Insurance Premium\nPolicy: ${order.policy?.name || 'N/A'}\nCargo: ${order.cargoDescription}`,
+                    `Passenger Transit Insurance Premium\nPolicy: ${order.policy?.name || 'N/A'}\nDetails: ${order.cargoDescription || 'Passenger cover'}`,
                     `Order #${order.id.slice(0, 8)}`,
                     this.formatCurrency(invoice.amount, invoice.currency)
                 ]

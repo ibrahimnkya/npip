@@ -1,13 +1,18 @@
 Dockerfile
 .dockerignore
 **/node_modules
+**/.next
+**/dist
 npm-debug.log
 README.md
-.next
 .git
-.env
-.env.local
 .DS_Store
-dist
 build
 coverage
+# Secrets stay out of images; containers get them from the environment.
+.env
+.env.*
+**/.env
+**/.env.*
+deploy/prod.env
+graphify-out

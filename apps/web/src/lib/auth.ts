@@ -3,6 +3,7 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import { prisma } from "@tiips/db";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import { API_URL } from "@/lib/api";
 
 export const authOptions: NextAuthOptions = {
     session: {
@@ -21,60 +22,72 @@ export const authOptions: NextAuthOptions = {
                     throw new Error("Invalid credentials");
                 }
 
-                try {
-                    const res = await fetch("https://marineinsuranceapi.akiliapp.co.tz/api/v1/auth/login", {
-                        method: "POST",
-                        headers: {
-                            "Content-Type": "application/json",
-                            "Accept": "application/json"
-                        },
-                        body: JSON.stringify({
-                            email: credentials.email,
-                            password: credentials.password
-                        })
-                    });
-
-                    if (res.ok) {
+                // Admin and insurer sign-in are tried at the same time, with a time limit,
+                // so a slow or failing endpoint never holds up the other.
+                const remoteLogin = async (path: string) => {
+                    try {
+                        const res = await fetch(`${API_URL}${path}`, {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json", Accept: "application/json" },
+                            body: JSON.stringify({ email: credentials.email, password: credentials.password }),
+                            signal: AbortSignal.timeout(10_000),
+                            cache: "no-store",
+                        });
+                        if (!res.ok) return null;
                         const json = await res.json();
-                        if (json.success && json.data && json.data.access_token) {
-                            const token = json.data.access_token;
-                            const remoteUser = json.data.user;
-                            const remoteRole = json.data.role; // e.g. customer, insurer, admin, tira
-
-                            // Map remote role to uppercase frontend compatible role
-                            let mappedRole = "USER";
-                            if (remoteRole === "admin") mappedRole = "ADMIN";
-                            else if (remoteRole === "insurer") mappedRole = "INSURER";
-                            else if (remoteRole === "tira") mappedRole = "TIRA";
-                            else if (remoteRole === "customer") mappedRole = "USER";
-
-                            return {
-                                id: remoteUser.id.toString(),
-                                email: remoteUser.email,
-                                name: remoteUser.name,
-                                role: mappedRole,
-                                companyName: remoteUser.company_name || null,
-                                image: remoteUser.logo_url || null,
-                                accessToken: token
-                            };
-                        }
+                        return json?.success && json.data?.token ? json.data : null;
+                    } catch (error) {
+                        console.error(`NextAuth remote login ${path} error:`, error);
+                        return null;
                     }
-                } catch (error: any) {
-                    console.error("NextAuth authorize remote error:", error);
+                };
+
+                const [adminData, insurerData] = await Promise.all([remoteLogin("/admin/login"), remoteLogin("/insurer/login")]);
+
+                if (adminData) {
+                    // The response's user object is undocumented; accept the common shapes.
+                    const remoteUser = adminData.user ?? adminData.admin ?? {};
+                    return {
+                        id: String(remoteUser.id ?? credentials.email),
+                        email: remoteUser.email || credentials.email,
+                        name: remoteUser.fullName || remoteUser.name || "Admin",
+                        role: "ADMIN",
+                        companyName: remoteUser.company_name || null,
+                        image: remoteUser.logo_url || null,
+                        accessToken: adminData.token,
+                    };
                 }
 
-                // Local DB Fallback (e.g. for VENDOR, local INSURER, or seeded Admin)
+                if (insurerData) {
+                    const remoteUser = insurerData.user ?? insurerData.insurer ?? {};
+                    const company = insurerData.insurance_company || remoteUser.insurance_company || {};
+                    return {
+                        id: String(remoteUser.id ?? credentials.email),
+                        email: remoteUser.email || credentials.email,
+                        name: remoteUser.fullName || remoteUser.name || company.name || "Insurer",
+                        role: "INSURER",
+                        companyName: company.name || null,
+                        image: remoteUser.logo_url || null,
+                        accessToken: insurerData.token,
+                    };
+                }
+
+                // Portal accounts in the local database. Operators always sign in here:
+                // the production API has no operator sign-in. Other local accounts
+                // (seeded test users) are for development only.
+                // 3. Fallback to Local DB Check (e.g. for VENDOR or local dev accounts)
                 try {
                     const localUser = await prisma.user.findUnique({
                         where: { email: credentials.email }
                     });
 
-                    if (localUser && bcrypt.compareSync(credentials.password, localUser.password)) {
+                    const localAllowed = localUser?.role === "VENDOR" || process.env.ENABLE_LOCAL_ACCOUNTS === "true";
+                    if (localUser && localAllowed && bcrypt.compareSync(credentials.password, localUser.password)) {
                         if (localUser.status !== "APPROVED") {
                             throw new Error("User status is not approved");
                         }
 
-                        // Sign a JWT token for compatibility with frontend API calls
+                        // Generate/sign a local token for NextAuth compatibility
                         const JWT_SECRET = process.env.NEXTAUTH_SECRET || "changeme";
                         const localToken = jwt.sign(
                             { id: localUser.id, email: localUser.email, role: localUser.role },
@@ -83,7 +96,7 @@ export const authOptions: NextAuthOptions = {
                         );
 
                         return {
-                            id: localUser.id,
+                            id: localUser.id.toString(),
                             email: localUser.email,
                             name: localUser.fullName,
                             role: localUser.role, // "VENDOR", "INSURER", "ADMIN", "USER"
@@ -93,7 +106,7 @@ export const authOptions: NextAuthOptions = {
                         };
                     }
                 } catch (localError: any) {
-                    console.error("NextAuth authorize local fallback error:", localError);
+                    console.error("NextAuth local DB login check error:", localError);
                     throw new Error(localError.message || "Invalid credentials");
                 }
 

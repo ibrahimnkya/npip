@@ -1,119 +1,103 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { prisma } from "@tiips/db";
 import bcrypt from "bcryptjs";
+import { prisma } from "@tiips/db";
+import { callApi, rowsOf } from "@/lib/api";
+import { features } from "@/lib/site";
+
+/*
+ * Operators (vendors) in the transport insurance API.
+ *   GET  /admin/vendors  list
+ *   POST /admin/vendors  register; the response carries client_id and client_secret once
+ */
+
+/** The API answers in snake_case; the portal uses camelCase. */
+function toVendor(v: any) {
+    return {
+        id: String(v.id ?? v.client_id ?? v.email),
+        name: v.name ?? "",
+        email: v.email ?? "",
+        contactPhone: v.contact_phone ?? v.contactPhone ?? "",
+        applicationName: v.application_name ?? v.applicationName ?? "",
+        domain: v.domain ?? "",
+        clientId: v.client_id ?? v.clientId ?? "",
+        clientSecret: v.client_secret ?? v.clientSecret,
+        isActive: v.is_active ?? v.isActive ?? (v.status ? String(v.status).toLowerCase() === "active" : true),
+        createdAt: v.created_at ?? v.createdAt ?? null,
+    };
+}
+
+async function adminToken() {
+    const session = await getServerSession(authOptions);
+    return session?.user.role === "ADMIN" ? session.user.accessToken : null;
+}
 
 export async function GET() {
-    try {
-        const session = await getServerSession(authOptions);
-        if (!session || session.user.role !== "ADMIN") {
-            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-        }
+    const token = await adminToken();
+    if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-        const vendors = await prisma.vendor.findMany({
-            orderBy: { createdAt: "desc" }
-        });
-
-        return NextResponse.json(vendors);
-    } catch (error: any) {
-        console.error("GET admin/vendors error:", error);
-        return NextResponse.json({ error: error.message || "Internal server error" }, { status: 500 });
-    }
+    const res = await callApi("/admin/vendors", { token });
+    if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status });
+    return NextResponse.json(rowsOf(res.data).map(toVendor));
 }
 
 export async function POST(req: Request) {
-    try {
-        const session = await getServerSession(authOptions);
-        if (!session || session.user.role !== "ADMIN") {
-            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-        }
+    const token = await adminToken();
+    if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-        const body = await req.json();
-        const { name, email, contactPhone, applicationName, domain } = body;
-
-        if (!name || !email || !contactPhone) {
-            return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
-        }
-
-        // Check if vendor exists
-        const existingVendor = await prisma.vendor.findUnique({
-            where: { email }
-        });
-        if (existingVendor) {
-            return NextResponse.json({ error: "Vendor email is already registered" }, { status: 400 });
-        }
-
-        // Generate client credentials
-        const clientId = "cli_" + Math.random().toString(36).substring(2, 12);
-        const clientSecret = "sec_" + Math.random().toString(36).substring(2, 18) + Math.random().toString(36).substring(2, 10);
-
-        // Transaction to create vendor and portal user account
-        const result = await prisma.$transaction(async (tx) => {
-            const vendor = await tx.vendor.create({
-                data: {
-                    name,
-                    email,
-                    contactPhone,
-                    applicationName: applicationName || "",
-                    domain: domain || "",
-                    clientId,
-                    clientSecret
-                }
-            });
-
-            const hashedPassword = bcrypt.hashSync("password", 10);
-            await tx.user.upsert({
-                where: { email },
-                update: {
-                    role: "VENDOR",
-                    fullName: name,
-                    phone: contactPhone,
-                    status: "APPROVED"
-                },
-                create: {
-                    email,
-                    fullName: name,
-                    phone: contactPhone,
-                    password: hashedPassword,
-                    role: "VENDOR",
-                    status: "APPROVED"
-                }
-            });
-
-            return vendor;
-        });
-
-        return NextResponse.json(result, { status: 201 });
-    } catch (error: any) {
-        console.error("POST admin/vendors error:", error);
-        return NextResponse.json({ error: error.message || "Internal server error" }, { status: 500 });
+    const { name, email, contactPhone, applicationName, domain, portalPassword } = await req.json();
+    if (!name || !email || !contactPhone) {
+        return NextResponse.json({ error: "Enter the operator's name, email address and phone number." }, { status: 400 });
     }
+    if (!portalPassword || String(portalPassword).length < 8) {
+        return NextResponse.json({ error: "Set a portal password of at least 8 characters." }, { status: 400 });
+    }
+
+    const res = await callApi<any>("/admin/vendors", {
+        method: "POST",
+        token,
+        body: { name, email, contact_phone: contactPhone, application_name: applicationName || undefined, domain: domain || undefined },
+    });
+    if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status });
+    const vendor = toVendor(res.data?.vendor ?? res.data);
+
+    // Mirror the operator into the portal database so they can sign in to the
+    // operator portal. Production keeps the client secret; it is not stored here.
+    let portalReady = true;
+    try {
+        const local = {
+            name: vendor.name || name,
+            contactPhone: vendor.contactPhone || contactPhone,
+            applicationName: vendor.applicationName || applicationName || "",
+            domain: vendor.domain || domain || "",
+            clientId: vendor.clientId,
+            isActive: true,
+        };
+        await prisma.vendor.upsert({ where: { email }, update: local, create: { ...local, email, clientSecret: "" } });
+        await prisma.user.upsert({
+            where: { email },
+            update: { role: "VENDOR", status: "APPROVED", fullName: local.name, companyName: local.name, phone: local.contactPhone },
+            create: {
+                email,
+                password: bcrypt.hashSync(String(portalPassword), 10),
+                role: "VENDOR",
+                status: "APPROVED",
+                fullName: local.name,
+                companyName: local.name,
+                phone: local.contactPhone,
+            },
+        });
+    } catch (error) {
+        portalReady = false;
+        console.error("Operator registered on production but not added to the portal:", error);
+    }
+
+    return NextResponse.json({ ...vendor, portalReady }, { status: 201 });
 }
 
-// Toggle vendor active state
-export async function PATCH(req: Request) {
-    try {
-        const session = await getServerSession(authOptions);
-        if (!session || session.user.role !== "ADMIN") {
-            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-        }
-
-        const body = await req.json();
-        const { id, isActive } = body;
-
-        if (!id || isActive === undefined) {
-            return NextResponse.json({ error: "Missing vendor ID or active state" }, { status: 400 });
-        }
-
-        const vendor = await prisma.vendor.update({
-            where: { id },
-            data: { isActive }
-        });
-
-        return NextResponse.json(vendor);
-    } catch (error: any) {
-        console.error("PATCH admin/vendors error:", error);
-        return NextResponse.json({ error: error.message || "Internal server error" }, { status: 500 });
-    }
+export async function PATCH() {
+    // Turned off until the API offers PATCH /admin/vendors/{id}.
+    if (!features.operatorStatusToggle) return NextResponse.json({ error: "Not available" }, { status: 404 });
+    return NextResponse.json({ error: "Not implemented" }, { status: 501 });
 }

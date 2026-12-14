@@ -1,29 +1,43 @@
 import { NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
+import { prisma } from "@tiips/db";
 
 export async function GET(req: Request) {
     try {
-        // Return seeded remote-compatible insurer details
-        const insurers = [
-            {
-                id: "1",
-                fullName: "Test Insurer",
-                email: "insurer@marine.test",
-                phone: "+255 123 456 789",
-                status: "APPROVED",
-                logoUrl: null,
-                physicalAddress: "Dar es Salaam, Tanzania",
-                brelaNumber: "B-123456",
-                tinNumber: "100-200-300",
-                natureOfBusiness: "Marine Cargo Insurance",
-                createdAt: new Date("2026-05-01").toISOString()
+        const session = await getServerSession(authOptions);
+        if (!session || session.user.role !== "ADMIN") {
+            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+        }
+
+        // Fetch insurers from local DB
+        const insurers = await prisma.user.findMany({
+            where: {
+                role: "INSURER"
+            },
+            select: {
+                id: true,
+                fullName: true,
+                email: true,
+                phone: true,
+                status: true,
+                logoUrl: true,
+                physicalAddress: true,
+                brelaNumber: true,
+                tinNumber: true,
+                natureOfBusiness: true,
+                createdAt: true
+            },
+            orderBy: {
+                createdAt: "desc"
             }
-        ];
+        });
 
         return NextResponse.json(insurers);
-    } catch (error) {
+    } catch (error: any) {
         console.error("Error fetching insurers:", error);
         return NextResponse.json(
-            { error: "Internal server error" },
+            { error: error.message || "Internal server error" },
             { status: 500 }
         );
     }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { API_URL } from "@/lib/api";
 
 export async function GET(req: Request) {
     try {
@@ -11,9 +12,10 @@ export async function GET(req: Request) {
         }
 
         const token = session.user.accessToken;
+        const apiUrl = API_URL;
 
-        // Fetch remote insurer dashboard orders
-        const res = await fetch("https://marineinsuranceapi.akiliapp.co.tz/api/v1/insurer/dashboard/orders", {
+        // Fetch premiums from Express API (acting as orders/declarations in insurer dashboard)
+        const res = await fetch(`${apiUrl}/insurer/premiums?per_page=100`, {
             headers: {
                 "Authorization": `Bearer ${token}`,
                 "Accept": "application/json"
@@ -21,40 +23,41 @@ export async function GET(req: Request) {
         });
 
         if (!res.ok) {
-            throw new Error("Failed to fetch insurer orders from remote backend");
+            const errData = await res.json().catch(() => ({}));
+            return NextResponse.json({ error: errData.error || "Failed to fetch insurer premiums" }, { status: res.status });
         }
 
         const json = await res.json();
-        const rawOrders = json.data?.orders?.data || json.data?.orders || [];
+        const rawTickets = json.data?.data || [];
 
-        // Map remote orders to expected local frontend shapes
-        const mappedOrders = rawOrders.map((o: any) => ({
-            id: o.id.toString(),
-            orderNumber: o.sad_number || o.id.toString(),
-            status: o.status?.toUpperCase() || "PENDING",
-            cifValue: parseFloat(o.invoice_value || 0),
-            sumInsured: parseFloat(o.total_sum_insured || 0),
-            currency: o.currency || "USD",
-            createdAt: o.created_at || new Date().toISOString(),
+        // Map tickets payload shape into the expected "cargo orders" shape for UI layout compatibility
+        const mappedOrders = rawTickets.map((t: any) => ({
+            id: t.id,
+            orderNumber: t.tira_number || t.id.slice(-6).toUpperCase(),
+            status: t.payment_status === "paid" ? "APPROVED" : "PENDING",
+            cifValue: t.ticket_price || 0,
+            sumInsured: 10000000, // TZS 10,000,000 Max Liability
+            currency: "TZS",
+            createdAt: t.created_at || new Date().toISOString(),
             policy: {
-                id: (o.policy_id || 1).toString(),
-                name: o.policy?.name || "Marine Cargo Policy"
+                id: "1",
+                name: "Passenger Travel Cover"
             },
             user: {
-                fullName: o.user?.name || o.proposer_name || "Test Customer"
+                fullName: t.company_name || "Transport Operator"
             },
             invoice: {
-                id: (o.invoice_id || 1).toString(),
-                amount: parseFloat(o.total_premium || 0),
-                status: o.status === "approved" ? "PAID" : "UNPAID"
+                id: t.id,
+                amount: t.insurance_amount || 0,
+                status: t.payment_status === "paid" ? "PAID" : "UNPAID"
             }
         }));
 
         return NextResponse.json(mappedOrders);
-    } catch (error) {
+    } catch (error: any) {
         console.error("Error fetching insurer orders:", error);
         return NextResponse.json(
-            { error: "Internal server error" },
+            { error: error.message || "Internal server error" },
             { status: 500 }
         );
     }

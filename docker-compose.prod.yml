@@ -1,0 +1,71 @@
+# Production stack for a single VPS.
+#   docker compose -f docker-compose.prod.yml --env-file deploy/prod.env up -d --build
+# Only Caddy is exposed (ports 80 and 443); it obtains HTTPS certificates for DOMAIN.
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-npip}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/prod.env}
+      POSTGRES_DB: ${POSTGRES_DB:-npip}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-npip} -d ${POSTGRES_DB:-npip}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Local portal API: operator data the production NPIP API does not offer yet.
+  # Internal only; the web server is its only client.
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-npip}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-npip}?schema=public
+      PORT: 3001
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?Set NEXTAUTH_SECRET in deploy/prod.env}
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      target: runner
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-npip}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-npip}?schema=public
+      NEXTAUTH_URL: https://${DOMAIN:?Set DOMAIN in deploy/prod.env}
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET}
+      API_URL: ${API_URL:-https://niipapi.akiliapp.co.tz/api/v1}
+      LOCAL_API_URL: http://api:3001/api/v1
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - web
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  db-data:
+  caddy-data:
+  caddy-config:
