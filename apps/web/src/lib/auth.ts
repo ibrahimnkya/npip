@@ -24,6 +24,48 @@ export const authOptions: NextAuthOptions = {
                 // Autofill and mobile keyboards often add spaces around the email.
                 credentials.email = credentials.email.trim();
 
+                // Portal accounts in the local database. Operators always sign in here (the
+                // production API has no operator sign-in); other local accounts only when
+                // ENABLE_LOCAL_ACCOUNTS is "true" (development and showcase servers).
+                // Checked first, so a matching portal account never waits on the production API.
+                const localLogin = async () => {
+                    const localUser = await prisma.user.findUnique({ where: { email: credentials.email } });
+                    if (!localUser) return null;
+                    const localAllowed = localUser.role === "VENDOR" || process.env.ENABLE_LOCAL_ACCOUNTS === "true";
+                    if (!localAllowed) {
+                        console.warn(`Local login: ${localUser.role} accounts are disabled (ENABLE_LOCAL_ACCOUNTS is not "true").`);
+                        return null;
+                    }
+                    if (!bcrypt.compareSync(credentials.password, localUser.password)) {
+                        console.warn(`Local login: wrong password for a ${localUser.role} account.`);
+                        return null;
+                    }
+                    if (localUser.status !== "APPROVED") throw new Error("User status is not approved");
+
+                    const localToken = jwt.sign(
+                        { id: localUser.id, email: localUser.email, role: localUser.role },
+                        process.env.NEXTAUTH_SECRET || "changeme",
+                        { expiresIn: "30d" }
+                    );
+                    return {
+                        id: localUser.id.toString(),
+                        email: localUser.email,
+                        name: localUser.fullName,
+                        role: localUser.role,
+                        companyName: localUser.companyName || null,
+                        image: localUser.logoUrl || null,
+                        accessToken: localToken,
+                    };
+                };
+
+                try {
+                    const local = await localLogin();
+                    if (local) return local;
+                } catch (localError: any) {
+                    console.error("NextAuth local DB login check error:", localError);
+                    throw new Error(localError.message || "Invalid credentials");
+                }
+
                 // Admin and insurer sign-in are tried at the same time, with a time limit,
                 // so a slow or failing endpoint never holds up the other.
                 const remoteLogin = async (path: string) => {
@@ -79,44 +121,6 @@ export const authOptions: NextAuthOptions = {
                         image: remoteUser.logo_url || null,
                         accessToken: insurerData.token,
                     };
-                }
-
-                // Portal accounts in the local database. Operators always sign in here:
-                // the production API has no operator sign-in. Other local accounts
-                // (seeded test users) are for development only.
-                // 3. Fallback to Local DB Check (e.g. for VENDOR or local dev accounts)
-                try {
-                    const localUser = await prisma.user.findUnique({
-                        where: { email: credentials.email }
-                    });
-
-                    const localAllowed = localUser?.role === "VENDOR" || process.env.ENABLE_LOCAL_ACCOUNTS === "true";
-                    if (localUser && localAllowed && bcrypt.compareSync(credentials.password, localUser.password)) {
-                        if (localUser.status !== "APPROVED") {
-                            throw new Error("User status is not approved");
-                        }
-
-                        // Generate/sign a local token for NextAuth compatibility
-                        const JWT_SECRET = process.env.NEXTAUTH_SECRET || "changeme";
-                        const localToken = jwt.sign(
-                            { id: localUser.id, email: localUser.email, role: localUser.role },
-                            JWT_SECRET,
-                            { expiresIn: "30d" }
-                        );
-
-                        return {
-                            id: localUser.id.toString(),
-                            email: localUser.email,
-                            name: localUser.fullName,
-                            role: localUser.role, // "VENDOR", "INSURER", "ADMIN", "USER"
-                            companyName: localUser.companyName || null,
-                            image: localUser.logoUrl || null,
-                            accessToken: localToken
-                        };
-                    }
-                } catch (localError: any) {
-                    console.error("NextAuth local DB login check error:", localError);
-                    throw new Error(localError.message || "Invalid credentials");
                 }
 
                 throw new Error("Invalid credentials");
