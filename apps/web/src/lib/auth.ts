@@ -21,6 +21,8 @@ export const authOptions: NextAuthOptions = {
                 if (!credentials?.email || !credentials?.password) {
                     throw new Error("Invalid credentials");
                 }
+                // Autofill and mobile keyboards often add spaces around the email.
+                credentials.email = credentials.email.trim();
 
                 // Admin and insurer sign-in are tried at the same time, with a time limit,
                 // so a slow or failing endpoint never holds up the other.
