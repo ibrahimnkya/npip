@@ -26,6 +26,43 @@ export default function AdminVendorsPage() {
     const [created, setCreated] = useState<any | null>(null);
     const [copied, setCopied] = useState<string | null>(null);
     const [togglingId, setTogglingId] = useState<string | null>(null);
+    // Portal sign-in for an operator that already exists in production.
+    const [access, setAccess] = useState<any | null>(null);
+    const [accessPassword, setAccessPassword] = useState("");
+    const [accessError, setAccessError] = useState<string | null>(null);
+    const [accessSaving, setAccessSaving] = useState(false);
+
+    const openAccess = (v: any) => {
+        setAccess(v);
+        setAccessPassword("");
+        setAccessError(null);
+    };
+
+    const saveAccess = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!access) return;
+        setAccessSaving(true);
+        setAccessError(null);
+        try {
+            const res = await fetch("/api/admin/vendors/portal-access", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email: access.email, password: accessPassword }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                setAccessError(data.error || "The sign-in could not be saved.");
+                return;
+            }
+            toast.success(data.reset ? `Password reset for ${access.name}` : `${access.name} can now sign in to the operator portal`);
+            setAccess(null);
+            reload();
+        } catch {
+            setAccessError("The sign-in could not be saved. Check your connection and try again.");
+        } finally {
+            setAccessSaving(false);
+        }
+    };
 
     // "Register operator" quick action links here with ?new=1.
     useEffect(() => {
@@ -149,11 +186,10 @@ export default function AdminVendorsPage() {
                                     <th className={table.th}>Client ID</th>
                                     <th className={table.th}>Registered</th>
                                     <th className={table.th}>API access</th>
-                                    {features.operatorStatusToggle && (
-                                        <th className={table.th}>
-                                            <span className="sr-only">Actions</span>
-                                        </th>
-                                    )}
+                                    <th className={table.th}>Portal sign-in</th>
+                                    <th className={table.th}>
+                                        <span className="sr-only">Actions</span>
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -173,17 +209,23 @@ export default function AdminVendorsPage() {
                                         <td className={table.td}>
                                             <StatusBadge tone={v.isActive ? "success" : "neutral"}>{v.isActive ? "Active" : "Inactive"}</StatusBadge>
                                         </td>
-                                        {features.operatorStatusToggle && (
-                                        <td className={`${table.td} text-right`}>
-                                            <button
-                                                onClick={() => toggleStatus(v.id, v.isActive)}
-                                                disabled={togglingId === v.id}
-                                                className={`text-sm font-medium hover:underline disabled:opacity-50 ${v.isActive ? "text-red-700" : "text-[#007EA7]"}`}
-                                            >
-                                                {v.isActive ? "Deactivate" : "Activate"}
-                                            </button>
+                                        <td className={table.td}>
+                                            <StatusBadge tone={v.portalReady ? "success" : "warning"}>{v.portalReady ? "Set up" : "Not set up"}</StatusBadge>
                                         </td>
-                                        )}
+                                        <td className={`${table.td} whitespace-nowrap text-right`}>
+                                            <button onClick={() => openAccess(v)} className="text-sm font-medium text-[#007EA7] hover:underline">
+                                                {v.portalReady ? "Reset password" : "Set up sign-in"}
+                                            </button>
+                                            {features.operatorStatusToggle && (
+                                                <button
+                                                    onClick={() => toggleStatus(v.id, v.isActive)}
+                                                    disabled={togglingId === v.id}
+                                                    className={`ml-4 text-sm font-medium hover:underline disabled:opacity-50 ${v.isActive ? "text-red-700" : "text-[#007EA7]"}`}
+                                                >
+                                                    {v.isActive ? "Deactivate" : "Activate"}
+                                                </button>
+                                            )}
+                                        </td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -199,6 +241,45 @@ export default function AdminVendorsPage() {
                 )}
             </Panel>
             )}
+
+            <Dialog open={!!access} onOpenChange={(open) => !open && setAccess(null)}>
+                <DialogContent className="max-w-md sm:rounded-lg">
+                    {access && (
+                        <form onSubmit={saveAccess} className="space-y-5">
+                            <DialogHeader className="text-left">
+                                <DialogTitle className="text-base font-semibold text-[#00171F]">
+                                    {access.portalReady ? "Reset portal password" : "Set up portal sign-in"}
+                                </DialogTitle>
+                                <DialogDescription className="text-sm text-slate-500">
+                                    {access.name} signs in to the operator portal with <span className="font-medium text-[#00171F]">{access.email}</span> and
+                                    this password. Their API credentials don&apos;t change.
+                                </DialogDescription>
+                            </DialogHeader>
+                            {accessError && <FormAlert tone="error">{accessError}</FormAlert>}
+                            <Field label="Portal password" htmlFor="accessPassword" hint="At least 8 characters. Share it with the operator securely.">
+                                <PasswordInput
+                                    id="accessPassword"
+                                    name="accessPassword"
+                                    autoComplete="new-password"
+                                    minLength={8}
+                                    required
+                                    value={accessPassword}
+                                    onChange={(e) => setAccessPassword(e.target.value)}
+                                />
+                            </Field>
+                            <div className="flex justify-end gap-2">
+                                <button type="button" onClick={() => setAccess(null)} className={button.secondary}>
+                                    Cancel
+                                </button>
+                                <button type="submit" disabled={accessSaving || accessPassword.length < 8} className={button.primary}>
+                                    {accessSaving && <Loader2 className="h-4 w-4 animate-spin" />}
+                                    {access.portalReady ? "Reset password" : "Set up sign-in"}
+                                </button>
+                            </div>
+                        </form>
+                    )}
+                </DialogContent>
+            </Dialog>
 
             <Dialog open={modalOpen} onOpenChange={closeModal}>
                 <DialogContent className="max-w-lg sm:rounded-lg">

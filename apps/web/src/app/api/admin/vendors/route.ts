@@ -39,7 +39,20 @@ export async function GET() {
 
     const res = await callApi("/admin/vendors", { token });
     if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status });
-    return NextResponse.json(rowsOf(res.data).map(toVendor));
+    const vendors = rowsOf(res.data).map(toVendor);
+
+    // Mark which operators can sign in to the operator portal.
+    let withPortal = new Set<string>();
+    try {
+        const users = await prisma.user.findMany({
+            where: { role: "VENDOR", email: { in: vendors.map((v) => v.email).filter(Boolean) } },
+            select: { email: true },
+        });
+        withPortal = new Set(users.map((u) => u.email.toLowerCase()));
+    } catch (error) {
+        console.error("Could not read operator portal accounts:", error);
+    }
+    return NextResponse.json(vendors.map((v) => ({ ...v, portalReady: withPortal.has(v.email.toLowerCase()) })));
 }
 
 export async function POST(req: Request) {
