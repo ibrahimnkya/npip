@@ -1,6 +1,15 @@
-# Production stack for a single VPS.
+# Production stack for a single VPS. See deploy/README.md.
+#
+# Ports 80/443 free on the server: include Caddy, which gets HTTPS certificates for DOMAIN.
+#   docker compose -f docker-compose.prod.yml --env-file deploy/prod.env --profile caddy up -d --build
+#
+# Another proxy (nginx, Traefik, another Caddy) already owns 80/443: leave Caddy out and point
+# that proxy at http://127.0.0.1:WEB_PORT (default 3100).
 #   docker compose -f docker-compose.prod.yml --env-file deploy/prod.env up -d --build
-# Only Caddy is exposed (ports 80 and 443); it obtains HTTPS certificates for DOMAIN.
+#
+# Container, network and volume names are prefixed with the project name (npip), so this stack
+# does not touch other Docker projects on the same server.
+name: npip
 
 services:
   db:
@@ -48,9 +57,13 @@ services:
       API_URL: ${API_URL:-https://niipapi.akiliapp.co.tz/api/v1}
       LOCAL_API_URL: http://api:3001/api/v1
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    # Reachable only from the server itself, for a reverse proxy running on the host.
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3100}:3000"
 
   caddy:
     image: caddy:2-alpine
+    profiles: ["caddy"]
     restart: unless-stopped
     depends_on:
       - web
