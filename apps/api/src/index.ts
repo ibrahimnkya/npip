@@ -258,7 +258,8 @@ app.get("/api/v1/admin/vendors", authenticateToken, async (req: any, res) => {
                 application_name: v.applicationName,
                 domain: v.domain,
                 client_id: v.clientId,
-                is_active: v.isActive
+                is_active: v.isActive,
+                created_at: v.createdAt
             }))
         });
     } catch (error: any) {

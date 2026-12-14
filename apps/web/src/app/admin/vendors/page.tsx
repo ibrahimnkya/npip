@@ -209,7 +209,7 @@ export default function AdminVendorsPage() {
                                         <td className={table.td}>
                                             <StatusBadge tone={v.isActive ? "success" : "neutral"}>{v.isActive ? "Active" : "Inactive"}</StatusBadge>
                                         </td>
-                                        <td className={table.td}>
+                                        <td className={`${table.td} whitespace-nowrap`}>
                                             <StatusBadge tone={v.portalReady ? "success" : "warning"}>{v.portalReady ? "Set up" : "Not set up"}</StatusBadge>
                                         </td>
                                         <td className={`${table.td} whitespace-nowrap text-right`}>
@@ -310,6 +310,11 @@ export default function AdminVendorsPage() {
                                     </div>
                                 ))}
                             </dl>
+                            {created.showcase && (
+                                <FormAlert tone="info">
+                                    Registered in the portal&apos;s showcase data only. These credentials don&apos;t work with the live NPIP API.
+                                </FormAlert>
+                            )}
                             {created.portalReady === false && (
                                 <FormAlert tone="error">The operator was registered, but their portal sign-in could not be created. Contact technical support.</FormAlert>
                             )}

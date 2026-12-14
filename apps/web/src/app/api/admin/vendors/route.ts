@@ -3,13 +3,16 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import bcrypt from "bcryptjs";
 import { prisma } from "@tiips/db";
-import { callApi, rowsOf } from "@/lib/api";
+import { callApi, callLocalApi, rowsOf } from "@/lib/api";
 import { features } from "@/lib/site";
 
 /*
  * Operators (vendors) in the transport insurance API.
  *   GET  /admin/vendors  list
  *   POST /admin/vendors  register; the response carries client_id and client_secret once
+ *
+ * Admins signed in with a portal (local) account, as on a showcase server, use the
+ * local portal API's operator register instead, as the portal did before production.
  */
 
 /** The API answers in snake_case; the portal uses camelCase. */
@@ -28,16 +31,21 @@ function toVendor(v: any) {
     };
 }
 
-async function adminToken() {
+async function adminSession() {
     const session = await getServerSession(authOptions);
-    return session?.user.role === "ADMIN" ? session.user.accessToken : null;
+    return session?.user.role === "ADMIN" ? session : null;
+}
+
+async function adminToken() {
+    return (await adminSession())?.user.accessToken ?? null;
 }
 
 export async function GET() {
-    const token = await adminToken();
-    if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const session = await adminSession();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const local = session.user.source === "local";
 
-    const res = await callApi("/admin/vendors", { token });
+    const res = local ? await callLocalApi("/admin/vendors", session.user) : await callApi("/admin/vendors", { token: session.user.accessToken });
     if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status });
     const vendors = rowsOf(res.data).map(toVendor);
 
@@ -56,8 +64,10 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-    const token = await adminToken();
-    if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const session = await adminSession();
+    const token = session?.user.accessToken;
+    if (!session || !token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const showcase = session.user.source === "local";
 
     const { name, email, contactPhone, applicationName, domain, portalPassword } = await req.json();
     if (!name || !email || !contactPhone) {
@@ -67,11 +77,10 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Set a portal password of at least 8 characters." }, { status: 400 });
     }
 
-    const res = await callApi<any>("/admin/vendors", {
-        method: "POST",
-        token,
-        body: { name, email, contact_phone: contactPhone, application_name: applicationName || undefined, domain: domain || undefined },
-    });
+    const body = { name, email, contact_phone: contactPhone, application_name: applicationName || undefined, domain: domain || undefined };
+    const res = showcase
+        ? await callLocalApi<any>("/admin/vendors", session.user, { method: "POST", body })
+        : await callApi<any>("/admin/vendors", { method: "POST", token, body });
     if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status });
     const vendor = toVendor(res.data?.vendor ?? res.data);
 
@@ -90,7 +99,15 @@ export async function POST(req: Request) {
         await prisma.vendor.upsert({ where: { email }, update: local, create: { ...local, email, clientSecret: "" } });
         await prisma.user.upsert({
             where: { email },
-            update: { role: "VENDOR", status: "APPROVED", fullName: local.name, companyName: local.name, phone: local.contactPhone },
+            // Always the password the admin chose (the local API sets its own default).
+            update: {
+                role: "VENDOR",
+                status: "APPROVED",
+                fullName: local.name,
+                companyName: local.name,
+                phone: local.contactPhone,
+                password: bcrypt.hashSync(String(portalPassword), 10),
+            },
             create: {
                 email,
                 password: bcrypt.hashSync(String(portalPassword), 10),
@@ -106,7 +123,7 @@ export async function POST(req: Request) {
         console.error("Operator registered on production but not added to the portal:", error);
     }
 
-    return NextResponse.json({ ...vendor, portalReady }, { status: 201 });
+    return NextResponse.json({ ...vendor, portalReady, showcase }, { status: 201 });
 }
 
 export async function PATCH() {

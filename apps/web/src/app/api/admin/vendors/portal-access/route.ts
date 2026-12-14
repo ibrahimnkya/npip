@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth";
 import bcrypt from "bcryptjs";
 import { prisma } from "@tiips/db";
 import { authOptions } from "@/lib/auth";
-import { callApi, rowsOf } from "@/lib/api";
+import { callApi, callLocalApi, rowsOf } from "@/lib/api";
 
 /*
  * Gives an operator that already exists in the production API a sign-in for the
@@ -24,7 +24,11 @@ export async function POST(req: Request) {
     }
 
     // Only operators registered in production can get a portal sign-in.
-    const list = await callApi<any>("/admin/vendors", { token: session.user.accessToken });
+    // Portal (showcase) admins work from the local operator register.
+    const list =
+        session.user.source === "local"
+            ? await callLocalApi<any>("/admin/vendors", session.user)
+            : await callApi<any>("/admin/vendors", { token: session.user.accessToken });
     if (!list.ok) return NextResponse.json({ error: list.error }, { status: list.status });
     const remote = rowsOf(list.data).find((v: any) => String(v.email ?? "").toLowerCase() === String(email).toLowerCase());
     if (!remote) return NextResponse.json({ error: "This operator is not registered in NPIP." }, { status: 404 });
