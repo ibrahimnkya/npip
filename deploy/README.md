@@ -43,20 +43,20 @@ sudo ufw allow OpenSSH && sudo ufw allow 80 && sudo ufw allow 443/tcp && sudo uf
 With git:
 
 ```sh
-git clone <your repository URL> /opt/npip
+git clone <your repository URL> ~/npip
 ```
 
 Or copy from your machine, leaving out build output and local secrets:
 
 ```sh
 rsync -az --exclude node_modules --exclude .next --exclude dist --exclude '.env*' \
-  ./ user@SERVER_IP:/opt/npip/
+  ./ user@SERVER_IP:~/npip/
 ```
 
 ## 3. Configure
 
 ```sh
-cd /opt/npip
+cd ~/npip
 cp deploy/prod.env.example deploy/prod.env
 nano deploy/prod.env
 ```
@@ -92,7 +92,7 @@ docker compose -f docker-compose.prod.yml --env-file deploy/prod.env logs -f web
 ## Updating
 
 ```sh
-cd /opt/npip
+cd ~/npip
 git pull            # or rsync again
 docker compose -f docker-compose.prod.yml --env-file deploy/prod.env up -d --build
 ```
@@ -113,7 +113,7 @@ gunzip -c npip-YYYY-MM-DD.sql.gz | docker compose -f docker-compose.prod.yml --e
 Example cron job for a nightly backup at 02:00:
 
 ```
-0 2 * * * cd /opt/npip && docker compose -f docker-compose.prod.yml --env-file deploy/prod.env exec -T db pg_dump -U npip npip | gzip > /var/backups/npip-$(date +\%F).sql.gz
+0 2 * * * cd ~/npip && docker compose -f docker-compose.prod.yml --env-file deploy/prod.env exec -T db pg_dump -U npip npip | gzip > /var/backups/npip-$(date +\%F).sql.gz
 ```
 
 ## Troubleshooting
