@@ -36,7 +36,9 @@ export function useRoleList<T = any>(url: string, role: "ADMIN" | "INSURER" | "V
                 const data = await res.json().catch(() => ({}));
                 setError(
                     res.status === 401
-                        ? "Your session with the NPIP API has expired. Sign out and sign in again."
+                        ? session?.user?.source === "local"
+                            ? "This page shows data from the NPIP API, which needs a production NPIP account. You're signed in with a portal account, so it can't be loaded."
+                            : "Your session with the NPIP API has expired. Sign out and sign in again."
                         : data.error || "This list could not be loaded. Refresh the page to try again."
                 );
                 return;
@@ -48,7 +50,7 @@ export function useRoleList<T = any>(url: string, role: "ADMIN" | "INSURER" | "V
         } finally {
             setLoading(false);
         }
-    }, [url]);
+    }, [url, session?.user?.source]);
 
     useEffect(() => {
         if (url && session?.user?.role === role) reload();

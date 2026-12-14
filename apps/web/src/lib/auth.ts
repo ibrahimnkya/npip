@@ -55,6 +55,7 @@ export const authOptions: NextAuthOptions = {
                         companyName: localUser.companyName || null,
                         image: localUser.logoUrl || null,
                         accessToken: localToken,
+                        source: "local" as const,
                     };
                 };
 
@@ -106,6 +107,7 @@ export const authOptions: NextAuthOptions = {
                         companyName: remoteUser.company_name || null,
                         image: remoteUser.logo_url || null,
                         accessToken: adminData.token,
+                        source: "production" as const,
                     };
                 }
 
@@ -120,6 +122,7 @@ export const authOptions: NextAuthOptions = {
                         companyName: company.name || null,
                         image: remoteUser.logo_url || null,
                         accessToken: insurerData.token,
+                        source: "production" as const,
                     };
                 }
 
@@ -135,6 +138,7 @@ export const authOptions: NextAuthOptions = {
                 token.companyName = user.companyName;
                 token.picture = user.image;
                 token.accessToken = user.accessToken;
+                token.source = user.source;
             }
             if (trigger === "update" && session?.user) {
                 token.companyName = session.user.companyName;
@@ -149,6 +153,7 @@ export const authOptions: NextAuthOptions = {
                 session.user.companyName = token.companyName;
                 session.user.image = token.picture;
                 session.user.accessToken = token.accessToken;
+                session.user.source = token.source;
             }
             return session;
         },

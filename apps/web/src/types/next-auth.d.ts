@@ -11,6 +11,8 @@ declare module "next-auth" {
             phone?: string | null;
             physicalAddress?: string | null;
             accessToken?: string;
+            /** "production": signed in through the NPIP API; "local": a portal-only account. */
+            source?: "production" | "local";
         } & DefaultSession["user"];
     }
 
@@ -22,6 +24,7 @@ declare module "next-auth" {
         phone?: string | null;
         physicalAddress?: string | null;
         accessToken?: string;
+        source?: "production" | "local";
     }
 }
 
@@ -31,5 +34,6 @@ declare module "next-auth/jwt" {
         role: string;
         companyName?: string | null;
         accessToken?: string;
+        source?: "production" | "local";
     }
 }
