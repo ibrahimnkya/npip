@@ -7,7 +7,8 @@
     "scripts": {
         "generate": "prisma generate",
         "push": "prisma db push",
-        "seed": "tsx prisma/seed.ts"
+        "seed": "tsx prisma/seed.ts",
+        "showcase-accounts": "tsx prisma/showcase-accounts.ts"
     },
     "prisma": {
         "seed": "tsx prisma/seed.ts"

@@ -57,6 +57,8 @@ services:
       API_URL: ${API_URL:-https://niipapi.akiliapp.co.tz/api/v1}
       LOCAL_API_URL: http://api:3001/api/v1
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Showcase only: lets seeded local admin/insurer accounts sign in. See deploy/README.md.
+      ENABLE_LOCAL_ACCOUNTS: ${ENABLE_LOCAL_ACCOUNTS:-false}
     # Reachable only from the server itself, for a reverse proxy running on the host.
     ports:
       - "127.0.0.1:${WEB_PORT:-3100}:3000"

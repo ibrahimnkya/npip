@@ -144,6 +144,24 @@ docker compose -f docker-compose.prod.yml --env-file deploy/prod.env logs -f web
 2. Register each transport operator under **Operators → Register operator**, including a portal password. Their account is created in the production API and in the portal.
 3. Insurers register themselves at `/register` using their TIN.
 
+## Showcase mode (temporary)
+
+For a demo before real production accounts are available, the portal can let seeded local accounts sign in.
+
+```sh
+# 1. In deploy/prod.env
+ENABLE_LOCAL_ACCOUNTS=true
+
+# 2. Apply it, add the demo data and accounts, then replace their published passwords
+docker compose -f docker-compose.prod.yml --env-file deploy/prod.env up -d web
+docker compose -f docker-compose.prod.yml --env-file deploy/prod.env exec api pnpm --filter @tiips/db seed
+docker compose -f docker-compose.prod.yml --env-file deploy/prod.env exec api pnpm --filter @tiips/db showcase-accounts
+```
+
+The last command prints new random passwords for `admin@npip.co.tz`, `insurer@npip.co.tz` and `vendor@npip.co.tz` once. Save them. It also locks the other seeded accounts. **Always run it after the seed**, because the seed resets every seeded account to the password published in this repository.
+
+A local admin has no production token, so production-only pages (such as the operators list) show an error in showcase mode. To leave showcase mode, set `ENABLE_LOCAL_ACCOUNTS=false` and run the `up -d web` command again.
+
 ## Updating
 
 ```sh
